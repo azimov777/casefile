@@ -4,13 +4,11 @@
 предложение: утверждает его владелец или TRK-803.
 """
 
-from typing import Annotated
-
 from pydantic import BaseModel, Field
 
 from app.db.pagination import MIN_PAGE_SIZE, InvalidPageSizeError
 from app.domain.tasks import MAX_TITLE_LENGTH
-from app.mcp.arguments import CursorArg, TaskKeyArg
+from app.mcp.arguments import CursorArg, LimitArg, TaskKeyArg
 from app.mcp.enums import LinkKindSchema, TaskStatusSchema
 from app.mcp.toolset import READ_ONLY, Toolset
 from app.mcp.views import PageView, page
@@ -42,17 +40,7 @@ class TaskLinkLineView(BaseModel):
 #: (страница из 101 строки 35 430, тест страницы), поэтому N = 99. Длина — в знаках
 #: компактного JSON `structuredContent`; экранирование и текстовый блок вариантов вопроса
 #: TRK~39#2 в расчёт не входят.
-MAX_LINKS_PAGE = 99
-
-LinksLimitArg = Annotated[
-    int | None,
-    Field(
-        description=(
-            f"Page size, from {MIN_PAGE_SIZE} to {MAX_LINKS_PAGE}. Without a value, the "
-            "installation's default page size, but not above the maximum"
-        )
-    ),
-]
+MAX_LINKS_PAGE = 99  # то же число названо в описании инструмента
 
 
 def line(value: TaskLink) -> TaskLinkLineView:
@@ -71,10 +59,11 @@ def register(tools: Toolset) -> None:
 
     @tools.tool(title="List task links", annotations=READ_ONLY)
     async def list_task_links(
-        key: TaskKeyArg, limit: LinksLimitArg = None, cursor: CursorArg = None
+        key: TaskKeyArg, limit: LimitArg = None, cursor: CursorArg = None
     ) -> PageView[TaskLinkLineView]:
         """Lists the links of one task, one page at a time, oldest link first: `key` and
-        `title` of the task on the other side, `kind` and `status`.
+        `title` of the task on the other side, `kind` and `status`. `limit` is at most 99 here;
+        a larger one is refused with `invalid_page_size`.
 
         `kind` is the role of the asked task: a task that blocks another sees `blocks`,
         the blocked one sees `blocked_by`; the children of a task are its lines with `parent`,
