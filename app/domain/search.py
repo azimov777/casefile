@@ -272,6 +272,7 @@ class SearchField(StrEnum):
     PARENT = "parent"
     DECISION = "decision"
     AREA = "area"
+    DISCUSSION = "discussion"
     UNDER = "under"
     STATUS = "status"
     ASSIGNEE = "assignee"
@@ -295,6 +296,7 @@ class SearchValueKind(StrEnum):
     TASK_KEY = "task_key"
     DECISION_REF = "decision_ref"
     AREA_ADDRESS = "area_address"
+    DISCUSSION_ADDRESS = "discussion_address"
     STATUS = "status"
     ASSIGNEE = "assignee"
     PRIORITY = "priority"
@@ -355,6 +357,14 @@ SEARCH_FIELDS: dict[SearchField, SearchFieldSpec] = {
             SearchValueKind.AREA_ADDRESS,
             EXACT_OPERATORS,
             is_nullable=True,
+        ),
+        # Задачи, привязанные к обсуждению сейчас (TRK-869): путь от обсуждения к
+        # задачам, которого у `list_discussions` нет. Отвязанные не попадают: история
+        # отвязки — в деле, а не в отборе. Пустого состояния нет: «ни к какому
+        # обсуждению не привязана» — не вопрос обратного пути. Несуществующий адрес —
+        # отказ, а не пустая выдача, как у области.
+        SearchFieldSpec(
+            SearchField.DISCUSSION, SearchValueKind.DISCUSSION_ADDRESS, EXACT_OPERATORS
         ),
         # Всё поддерево: потомки названной задачи на любой глубине, без неё самой (TRK-468).
         # Пустого состояния нет намеренно: «ничьего потомка нет» — не вопрос, у каждой
