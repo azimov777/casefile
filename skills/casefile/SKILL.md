@@ -287,7 +287,9 @@ project since you last looked:
 wait_journal(project="TRK", types=["answer", "note", "remark"], after=<last seq you saw>)
 ```
 
-Keep the `seq` of the last entry you saw and pass it as `after` the next time. An entry
+Start from the `head` of a first call with `timeout=0`: it is the highest `seq` of the
+selection, so `after=head` waits only for what is filed from now on. Keep the `seq` of the
+last entry you saw and pass it as `after` the next time. An entry
 written by a human comes first: it sets the work like an answer does.
 
 ### Discussions

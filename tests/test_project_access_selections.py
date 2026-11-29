@@ -558,7 +558,8 @@ def test_every_selection_function_takes_the_access() -> None:
         (EntryRepository, "remarks_page"),
         (EntryRepository, "count_questions"),
         (EntryRepository, "count_open_warnings"),
-        (EntryRepository, "journal_page"),
+        # Отбор хвоста и головы журнала общий: `journal_page` и `journal_head` берут его тут.
+        (EntryRepository, "_journal_scoped"),
         (DiscussionRepository, "page"),
         (DiscussionRepository, "count_waiting_on_humans"),
         (FileRepository, "list_page"),
