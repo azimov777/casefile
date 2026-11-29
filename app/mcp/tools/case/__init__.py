@@ -30,6 +30,7 @@ from app.mcp.tools.case import (
     add_verdict,
     answer,
     ask,
+    list_task_entries,
     read_entries,
     read_project_entries,
     resolve,
@@ -39,6 +40,7 @@ from app.mcp.toolset import Toolset
 #: Инструменты группы: модуль на инструмент, в порядке `tools/list`.
 TOOLS: Sequence[ModuleType] = (
     read_entries,
+    list_task_entries,
     add_summary,
     add_entry,
     ask,

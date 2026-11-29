@@ -19,6 +19,7 @@ from app.domain.case import (
     AttributeFacts,
     EntryFacts,
     EntryHeading,
+    EntryTarget,
     EntryType,
     FieldChangedFacts,
     LinkFacts,
@@ -37,6 +38,7 @@ from app.mcp.enums import (
     AnswerOutcomeSchema,
     AreaLinkKindSchema,
     DecisionStatusSchema,
+    EntryTargetKindSchema,
     EntryTypeSchema,
     LinkKindSchema,
     RemarkOutcomeSchema,
@@ -320,6 +322,58 @@ def heading(value: EntryHeading) -> HeadingView:
         title=value.title,
         action_id=None if value.action_id is None else str(value.action_id),
         facts=facts(value.facts),
+    )
+
+
+class EntryTargetView(BaseModel):
+    """What an entry refers to by its type; the other task or discussion comes with its title."""
+
+    kind: EntryTargetKindSchema
+    no: int | None = Field(
+        default=None, description="Number of the check, remark or question in this task's case"
+    )
+    key: str | None = Field(
+        default=None, description="Key of the other task or address of the discussion"
+    )
+    title: str | None = Field(
+        default=None, description="Title of that task or discussion; `null` when it is not shown"
+    )
+
+
+class EntryRowView(BaseModel):
+    """Line of the case list: an entry without its body and what it refers to."""
+
+    no: int
+    type: EntryTypeSchema
+    author: AuthorView
+    created_at: datetime
+    title: str
+    target: EntryTargetView | None = Field(
+        description=(
+            "What the entry refers to: a verdict its check, a resolution its remark, an "
+            "answer its question, a link the other task, an attach or detach the "
+            "discussion; `null` for other types"
+        )
+    )
+
+
+def entry_target(value: EntryTarget | None) -> EntryTargetView | None:
+    """Цель записи для строки описи. Название вида «на что ссылается» несёт `title`:
+    сюда же встаёт название у ссылок записи (TRK-868)."""
+    if value is None:
+        return None
+    return EntryTargetView(kind=value.kind, no=value.no, key=value.key, title=value.title)
+
+
+def entry_row(value: EntryHeading, target: EntryTarget | None) -> EntryRowView:
+    """Строка описи страницами: без `facts` и `action_id`, с целью записи."""
+    return EntryRowView(
+        no=value.no,
+        type=value.type,
+        author=author(value.author),
+        created_at=value.created_at,
+        title=value.title,
+        target=entry_target(target),
     )
 
 
