@@ -57,6 +57,17 @@ TimeoutArg = Annotated[
 ]
 
 
+class JournalPageView(PageView[EntryView]):
+    """One page of journal entries and the head of the journal."""
+
+    head: int = Field(
+        description=(
+            "Highest `seq` among the entries of this call's selection at the moment of the "
+            "answer; `0` when none match. As `after`, it waits only for new entries"
+        )
+    )
+
+
 def register(tools: Toolset) -> None:
     """Объявляет `wait_journal`."""
     runtime = tools.runtime
@@ -70,35 +81,41 @@ def register(tools: Toolset) -> None:
         timeout: TimeoutArg = 0,
         limit: LimitArg = None,
         cursor: CursorArg = None,
-    ) -> PageView[EntryView]:
+    ) -> JournalPageView:
         """Returns journal entries after the sequence number `after`, waiting for new ones.
 
         The journal is every case entry of the installation in one stream, task cases
         and project cases alike, in `seq` order; `task`, `project` and `types` narrow
         it. The feed carries nothing from a closed project. The call returns as soon
         as a matching entry appears, and after `timeout` seconds at the latest. The next
-        call continues from the `seq` of the last entry received. With `types=["answer"]` and
-        `task`, one call covers an answer expected within `timeout`.
+        call continues from the `seq` of the last entry received; `head` is the highest
+        `seq` of the selection, so `timeout=0` and then `after=head` waits only for new
+        entries. With
+        `types=["answer"]` and `task`, one call covers an answer expected within `timeout`.
 
         Entries already filed in one case, by number, are returned by `read_entries` and
         `read_project_entries`.
         """
         async with runtime.call() as (session, actor):
+            journal_filter = await journal_service.resolve_filter(
+                session, task=task, project=project, types=types
+            )
             listed = await journal_service.wait_journal(
                 session,
                 actor=actor,
-                journal_filter=await journal_service.resolve_filter(
-                    session, task=task, project=project, types=types
-                ),
+                journal_filter=journal_filter,
                 after=after,
                 cursor=cursor,
                 limit=await tools.page_limit(session, limit),
                 wait=timeout,
             )
+            head = await journal_service.journal_head(
+                session, actor=actor, journal_filter=journal_filter
+            )
             attached = await files_service.entry_attachments(
                 session, [item.entry for item in listed.items]
             )
-            return page(
+            shown = page(
                 (
                     entry(
                         item.entry,
@@ -112,3 +129,4 @@ def register(tools: Toolset) -> None:
                 ),
                 next_cursor=listed.next_cursor,
             )
+            return JournalPageView(**shown.model_dump(), head=head)

@@ -199,6 +199,25 @@ async def read_journal(
     )
 
 
+async def journal_head(
+    session: AsyncSession,
+    *,
+    actor: Actor,
+    journal_filter: JournalFilter,
+) -> int:
+    """Голова журнала: наибольший `seq` по отбору вызова среди видимых ему записей.
+
+    Отбор тот же, что у `read_journal`, без `after` и курсора: «с этого момента» значит
+    «после последней записи, которую вызов вообще мог бы получить». Пусто — `0`.
+    """
+    return await EntryRepository(session).journal_head(
+        task_ids=journal_filter.task_ids,
+        project_id=journal_filter.project_id,
+        types=journal_filter.types,
+        access=actor.project_access,
+    )
+
+
 async def wait_journal(
     session: AsyncSession,
     *,

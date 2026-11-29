@@ -221,7 +221,7 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 **Discussions**
 - `add_conclusion` — files a discussion's conclusion: what is decided, superseded and still open
 - `close_discussion` — closes a discussion with its final conclusion, in one transaction
-- `list_discussions` — lists discussions with filters by project, status, turn and attached task: address, title, status, turn, open questions, closing time
+- `list_discussions` — lists discussions with filters by project, status, turn, attached task and a word of the title: address, title, status, turn, open questions, number of attached tasks, closing time (the tasks themselves: `search_tasks` with `discussion: TRK~N`)
 
 **Files**
 - `request_file_upload` — returns a one-time link and the `curl -T` command that uploads a new file to a project; the bytes go from disk to the tracker and never through the model

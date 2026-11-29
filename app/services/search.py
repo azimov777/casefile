@@ -47,6 +47,7 @@ from app.db.models.task import Task
 from app.db.pagination import Page
 from app.db.repositories.search import TaskSearchRepository
 from app.domain.areas import AREA_ADDRESS_SHAPE, is_area_address
+from app.domain.discussions import DISCUSSION_ADDRESS_SHAPE, is_discussion_address
 from app.domain.errors import (
     SearchFieldUnknownError,
     SearchOperatorNotSupportedError,
@@ -104,6 +105,7 @@ from app.domain.tasks import (
 )
 from app.services import areas as areas_service
 from app.services import decisions as decisions_service
+from app.services import discussions as discussions_service
 from app.services import projects as projects_service
 from app.services import tasks as tasks_service
 from app.services.auth import Actor
@@ -496,6 +498,8 @@ async def _resolve_value(
             return await _decision_ref(session, condition, value)
         case SearchValueKind.AREA_ADDRESS:
             return await _area_id(session, condition, value)
+        case SearchValueKind.DISCUSSION_ADDRESS:
+            return await _discussion_id(session, condition, value)
         case SearchValueKind.STATUS:
             return _enum_value(condition, value, TaskStatus)
         case SearchValueKind.PRIORITY:
@@ -564,6 +568,30 @@ async def _area_id(session: AsyncSession, condition: Condition, value: SearchVal
     except AppError as exc:
         raise _value_rejected(condition, value, exc, address) from exc
     return area.id
+
+
+async def _discussion_id(session: AsyncSession, condition: Condition, value: SearchValue) -> Any:
+    """Обсуждение по адресу `ПРОЕКТ~номер`. Ненайденное — неверное значение, а не пустая выдача.
+
+    По тому же доводу, что у области: на вопрос «какие задачи у этого обсуждения» пустая
+    выдача читается как «никаких», и опечатку в адресе приняли бы за ответ.
+    """
+    address = _text(condition, value)
+    if not is_discussion_address(address):
+        raise SearchValueInvalidError(
+            details={
+                "field": condition.name,
+                "position": value.position,
+                "value": address,
+                "reason": "not_an_address",
+                "expected": DISCUSSION_ADDRESS_SHAPE,
+            },
+        )
+    try:
+        discussion = await discussions_service.get_discussion(session, address)
+    except AppError as exc:
+        raise _value_rejected(condition, value, exc, address) from exc
+    return discussion.id
 
 
 async def _decision_ref(session: AsyncSession, condition: Condition, value: SearchValue) -> str:

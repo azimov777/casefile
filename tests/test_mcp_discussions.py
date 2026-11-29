@@ -542,6 +542,8 @@ async def test_ask_takes_options_and_answer_takes_choice(
     assert by_no[asked["no"]]["payload"]["options"] == OPTIONS
     assert by_no[answered["no"]]["payload"]["choice"] == "A"
     assert by_no[answered["no"]]["body"] == ""
+    # TRK-871: выбор назван в заголовке, его видно в описи без чтения нагрузки.
+    assert answered["title"] == f"Answer to {address}#{asked['no']}: A"
 
 
 async def test_options_and_choice_are_refused_when_malformed(
@@ -654,6 +656,7 @@ async def test_list_discussions_filters_by_status_turn_task_and_project(
         "status": "open",
         "turn": "human",
         "open_questions": 1,
+        "tasks": 1,
         "closed_at": None,
     }
     (finished,) = closed["items"]
@@ -665,3 +668,60 @@ async def test_list_discussions_filters_by_status_turn_task_and_project(
     assert "project_not_found" in no_project, no_project
     assert "task_not_found" in no_task, no_task
     assert "nobody" in bad_turn, bad_turn
+
+
+async def test_search_tasks_reads_the_tasks_of_a_discussion_and_list_discussions_counts_them(
+    mcp_session: Connect,
+    db_session: AsyncSession,
+    task_secret: str,
+    task_actor: Actor,
+    project: Project,
+    open_task: Task,
+) -> None:
+    """TRK-869, проверки 2 и 3: к обсуждению привязаны две задачи и одна отвязана —
+    `search_tasks(query="discussion: …")` отдаёт ровно две; несуществующий адрес и адрес
+    не по форме — `search_value_invalid`; `!=` — остальные; `list_discussions` считает
+    привязанные задачи числом и находит обсуждение по слову в названии без учёта регистра."""
+    second = await make_task(
+        db_session, actor=task_actor, project=project, title="Вторая", description="Ждёт итога"
+    )
+    third = await make_task(
+        db_session, actor=task_actor, project=project, title="Третья", description="Ждёт итога"
+    )
+    first_key, second_key, third_key = open_task.key, second.key, third.key
+    async with mcp_session(task_secret) as session:
+        asked = await call(
+            session, "ask", key=first_key, addressees=["owner"], title="Анкета для входа"
+        )
+        address = asked["discussion"]
+        await call(session, "link", key=second_key, kind="attached", other=address)
+        await call(session, "link", key=third_key, kind="attached", other=address)
+        await call(session, "unlink", key=third_key, kind="attached", other=address)
+        other = await call(session, "ask", key=third_key, addressees=["owner"], title="Прочее")
+
+        attached = await call(
+            session, "search_tasks", query=f"discussion: {address}", fields=["key", "status"]
+        )
+        listed = await call(
+            session, "search_tasks", query=f"discussion: in {address}, {other['discussion']}"
+        )
+        negated = await call(
+            session, "search_tasks", query=f"discussion: != {address}", fields=["key"]
+        )
+        missing = await refuse(session, "search_tasks", query="discussion: TRK~99")
+        shaped = await refuse(session, "search_tasks", query="discussion: TRK-1")
+        found = await call(session, "list_discussions", text="анкет".upper())
+        absent = await call(session, "list_discussions", text="анкет", status="closed")
+        everything = await call(session, "list_discussions")
+
+    assert sorted(row["key"] for row in attached["items"]) == sorted([first_key, second_key])
+    assert sorted(row["key"] for row in listed["items"]) == sorted(
+        [first_key, second_key, third_key]
+    )
+    assert [row["key"] for row in negated["items"]] == [third_key]
+    assert "search_value_invalid" in missing and "discussion_not_found" in missing, missing
+    assert "search_value_invalid" in shaped and "not_an_address" in shaped, shaped
+    assert [(row["address"], row["tasks"]) for row in found["items"]] == [(address, 2)]
+    assert absent["items"] == []
+    counts = {row["address"]: row["tasks"] for row in everything["items"]}
+    assert counts == {address: 2, other["discussion"]: 1}

@@ -25,6 +25,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.db.models.discussion import Discussion, DiscussionTask
 from app.db.models.entry import Entry
 from app.db.models.project import Project
+from app.db.models.task import Task
 from app.db.pagination import (
     InvalidCursorError,
     Page,
@@ -34,6 +35,7 @@ from app.db.pagination import (
 )
 from app.db.project_scope import open_to
 from app.db.repositories.projects import in_active_project
+from app.db.sql import ilike_contains
 from app.domain.authors import AuthorKind
 from app.domain.case import AGENT_ENTRY_TYPES, EntryType
 from app.domain.discussions import (
@@ -53,6 +55,9 @@ class DiscussionRow:
     discussion: Discussion
     turn: DiscussionTurn | None
     open_questions: int
+    # Привязанные задачи, видимые читателю: считает только страница (`page`), у прочих
+    # строк 0. Число, а не список: задач у обсуждения без предела (TRK-869).
+    tasks: int = 0
 
 
 class DiscussionRepository:
@@ -227,6 +232,7 @@ class DiscussionRepository:
         status: DiscussionStatus | None = None,
         turn: DiscussionTurn | None = None,
         task_id: uuid.UUID | None = None,
+        text: str | None = None,
         order: DiscussionOrder = DiscussionOrder.OLDEST,
         limit: int | None = None,
         cursor: str | None = None,
@@ -243,10 +249,21 @@ class DiscussionRepository:
         """
         size = resolve_limit(limit)
         turn_column = turn_of(Discussion)
+        # Задачи закрытых читателю проектов в число не входят: так же, как в выдаче поиска.
+        task_count = (
+            select(func.count())
+            .select_from(DiscussionTask)
+            .join(Task, Task.id == DiscussionTask.task_id)
+            .where(DiscussionTask.discussion_id == Discussion.id)
+            .where(open_to(access, Task.project_id))
+            .correlate(Discussion)
+            .scalar_subquery()
+        )
         statement = select(
             Discussion,
             turn_column.label("turn"),
             open_question_count_of(Discussion).label("open_questions"),
+            task_count.label("tasks"),
         )
         statement = statement.where(open_to(access, Discussion.project_id))
         if project_id is not None:
@@ -264,6 +281,8 @@ class DiscussionRepository:
                 .where(attached.discussion_id == Discussion.id, attached.task_id == task_id)
                 .exists()
             )
+        if text is not None:
+            statement = statement.where(ilike_contains(Discussion.title, text))
         newest = order is DiscussionOrder.NEWEST
         position = tuple_(Discussion.created_at, Discussion.number, Discussion.id)
         if cursor is not None:
@@ -283,6 +302,7 @@ class DiscussionRepository:
                 discussion=item.Discussion,
                 turn=_turn(item.turn),
                 open_questions=int(item.open_questions),
+                tasks=int(item.tasks),
             )
             for item in await self._session.execute(statement)
         ]

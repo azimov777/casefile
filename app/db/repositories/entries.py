@@ -1296,41 +1296,15 @@ class EntryRepository:
             .outerjoin(area_project, area_project.id == Area.project_id)
             .outerjoin(Discussion, Discussion.id == Entry.discussion_id)
             .outerjoin(discussion_project, discussion_project.id == Discussion.project_id)
-            .where(
-                Entry.seq > after,
-                # Проект записи — проект её владельца: задачи, дела проекта, области или
-                # обсуждения. Закрытый доступу агента проект в ленте не виден (TRK~28#6).
-                open_to(
-                    access,
-                    func.coalesce(
-                        Task.project_id,
-                        Entry.project_id,
-                        Area.project_id,
-                        Discussion.project_id,
-                    ),
-                ),
-            )
         )
-        if task_ids is not None:
-            statement = statement.where(
-                or_(
-                    Entry.task_id.in_(list(task_ids)),
-                    Entry.discussion_id.in_(discussion_ids_of_tasks(task_ids)),
-                )
-            )
-        if project_id is not None:
-            statement = statement.where(
-                or_(
-                    Task.project_id == project_id,
-                    Entry.project_id == project_id,
-                    Area.project_id == project_id,
-                    Discussion.project_id == project_id,
-                )
-            )
-        if types is not None:
-            # Пустой список — это «ничего», а не «всё»: клиент, отобравший нулевой набор
-            # типов, обязан получить пустую ленту, а не всю. Поэтому `is None`.
-            statement = statement.where(Entry.type.in_(list(types)))
+        statement = self._journal_scoped(
+            statement,
+            after=after,
+            task_ids=task_ids,
+            project_id=project_id,
+            types=types,
+            access=access,
+        )
         statement = statement.order_by(Entry.seq).limit(size + 1)
         rows = [
             (
@@ -1357,6 +1331,88 @@ class EntryRepository:
         page = rows[:size]
         last_entry = page[-1][0]
         return Page(items=page, next_cursor=encode_sort_cursor([last_entry.seq], last_entry.id))
+
+    @staticmethod
+    def _journal_scoped(
+        statement: Select[Any],
+        *,
+        after: int,
+        task_ids: Sequence[uuid.UUID] | None,
+        project_id: uuid.UUID | None,
+        types: Sequence[EntryType] | None,
+        access: ProjectAccess,
+    ) -> Select[Any]:
+        """Условия отбора журнала: общие для страницы хвоста и для головы.
+
+        Ждёт, что в `statement` внешними соединениями уже присоединены `Task`, `Area` и
+        `Discussion` записи.
+        """
+        statement = statement.where(
+            Entry.seq > after,
+            # Проект записи — проект её владельца: задачи, дела проекта, области или
+            # обсуждения. Закрытый доступу агента проект в ленте не виден (TRK~28#6).
+            open_to(
+                access,
+                func.coalesce(
+                    Task.project_id,
+                    Entry.project_id,
+                    Area.project_id,
+                    Discussion.project_id,
+                ),
+            ),
+        )
+        if task_ids is not None:
+            statement = statement.where(
+                or_(
+                    Entry.task_id.in_(list(task_ids)),
+                    Entry.discussion_id.in_(discussion_ids_of_tasks(task_ids)),
+                )
+            )
+        if project_id is not None:
+            statement = statement.where(
+                or_(
+                    Task.project_id == project_id,
+                    Entry.project_id == project_id,
+                    Area.project_id == project_id,
+                    Discussion.project_id == project_id,
+                )
+            )
+        if types is not None:
+            # Пустой список — это «ничего», а не «всё»: клиент, отобравший нулевой набор
+            # типов, обязан получить пустую ленту, а не всю. Поэтому `is None`.
+            statement = statement.where(Entry.type.in_(list(types)))
+        return statement
+
+    async def journal_head(
+        self,
+        *,
+        task_ids: Sequence[uuid.UUID] | None = None,
+        project_id: uuid.UUID | None = None,
+        types: Sequence[EntryType] | None = None,
+        access: ProjectAccess = UNRESTRICTED,
+    ) -> int:
+        """Голова журнала: наибольший `seq` записей по тому же отбору, что у `journal_page`.
+
+        Видны только записи, доступные вызывающему. Нет подходящих записей — `0`: с
+        этим номером хвост читается с начала, как и без отбора.
+        """
+        statement = (
+            select(func.max(Entry.seq))
+            .select_from(Entry)
+            .outerjoin(Task, Task.id == Entry.task_id)
+            .outerjoin(Area, Area.id == Entry.area_id)
+            .outerjoin(Discussion, Discussion.id == Entry.discussion_id)
+        )
+        statement = self._journal_scoped(
+            statement,
+            after=0,
+            task_ids=task_ids,
+            project_id=project_id,
+            types=types,
+            access=access,
+        )
+        head = await self._session.scalar(statement)
+        return head or 0
 
     async def latest_seq(self) -> int:
         """Номер последней подшитой записи; `0` на пустой установке.

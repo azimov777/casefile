@@ -55,7 +55,9 @@ Read before you act, because the case already holds choices you must not redo:
   after the sections were last edited, `discussions_after_card_total`, and shows the
   latest by `ref` and `title`); read a discussion in full with
   `read_project_entries(key="TRK~7")`; the discussions of a project, whose turn it is —
-  `list_discussions(project="TRK", status="open", turn="agent")`;
+  `list_discussions(project="TRK", status="open", turn="agent")`, a discussion by a word of
+  its title — `list_discussions(text="...")`; the tasks attached to one —
+  `search_tasks(query="discussion: TRK~7")`;
 - open questions and remarks are counts in `features` (`open_questions`, `open_remarks`)
   and the latest few, by number and title, in `state.questions` and `state.remarks`; a
   question is read in its discussion (`read_project_entries(key="TRK~7", types=["question"])`),
@@ -301,7 +303,9 @@ project since you last looked:
 wait_journal(project="TRK", types=["answer", "note", "remark"], after=<last seq you saw>)
 ```
 
-Keep the `seq` of the last entry you saw and pass it as `after` the next time. An entry
+Start from the `head` of a first call with `timeout=0`: it is the highest `seq` of the
+selection, so `after=head` waits only for what is filed from now on. Keep the `seq` of the
+last entry you saw and pass it as `after` the next time. An entry
 written by a human comes first: it sets the work like an answer does.
 
 ### Discussions

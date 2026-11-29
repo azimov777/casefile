@@ -38,6 +38,7 @@ from app.db.repositories import EntryRepository
 from app.db.session import asyncpg_dsn, transaction
 from app.db.wakeup import journal_wakeup
 from app.domain.authors import TRACKER
+from app.domain.case import EntryType
 from app.domain.journal import MAX_TASK_KEYS
 from app.domain.participants import ParticipantKind
 from app.domain.tasks import TaskField
@@ -46,6 +47,7 @@ from app.mcp.runtime import Runtime
 from app.mcp.server import create_server
 from app.services import case as case_service
 from app.services import participants as participants_service
+from app.services import projects as projects_service
 from app.services import tokens as tokens_service
 from app.services.auth import TRACKER_ACTOR, Actor
 from conftest import MCP_BASE_URL, Connect, call, connect_mcp, make_task, refuse
@@ -76,7 +78,7 @@ async def test_an_empty_tail_answers_when_the_wait_runs_out(
         page = await call(session, "wait_journal", after=BEYOND_THE_TAIL, timeout=SHORT_TIMEOUT)
         elapsed = loop.time() - began
 
-    assert page == {"items": [], "next_cursor": None}
+    assert page == {"items": [], "next_cursor": None, "head": 0}
     assert SHORT_TIMEOUT * 0.8 <= elapsed < SHORT_TIMEOUT + 3, elapsed
 
 
@@ -155,6 +157,63 @@ async def test_more_task_keys_than_the_ceiling_are_refused(
 
     assert "journal_too_many_tasks" in failure
     assert str(MAX_TASK_KEYS) in failure
+
+
+# --- Голова журнала -------------------------------------------------------------------
+
+
+async def test_the_answer_names_the_head_and_waiting_from_it_is_empty(
+    mcp_session: Connect,
+    task_secret: str,
+    db_session: AsyncSession,
+    main_actor: Actor,
+    bare_project: Project,
+) -> None:
+    """Голова — `seq` последней записи отбора; с ней как `after` старого нет, голова та же."""
+    filed = [
+        await case_service.append_project_entry(
+            db_session, bare_project, actor=main_actor, type=EntryType.NOTE, title=f"Заметка {n}"
+        )
+        for n in range(3)
+    ]
+
+    async with mcp_session(task_secret) as session:
+        first = await call(session, "wait_journal", project="TRK", timeout=0)
+        again = await call(session, "wait_journal", project="TRK", after=first["head"], timeout=0)
+
+    assert first["head"] == filed[-1].seq
+    assert first["head"] == first["items"][-1]["seq"]
+    assert again["items"] == []
+    assert again["head"] == first["head"]
+
+
+async def test_entries_outside_the_selection_do_not_move_the_head(
+    mcp_session: Connect,
+    task_secret: str,
+    db_session: AsyncSession,
+    main_actor: Actor,
+    bare_project: Project,
+) -> None:
+    """Запись другого проекта и запись типа вне `types` голову отбора не сдвигают."""
+    other = await projects_service.create_project(
+        db_session, actor=main_actor, key="OPS", title="Эксплуатация"
+    )
+    note = await case_service.append_project_entry(
+        db_session, bare_project, actor=main_actor, type=EntryType.NOTE, title="Заметка"
+    )
+    await case_service.append_project_entry(
+        db_session, bare_project, actor=main_actor, type=EntryType.FINDING, title="Находка"
+    )
+    await case_service.append_project_entry(
+        db_session, other, actor=main_actor, type=EntryType.NOTE, title="Чужая заметка"
+    )
+
+    async with mcp_session(task_secret) as session:
+        selected = await call(session, "wait_journal", project="TRK", types=["note"])
+        empty = await call(session, "wait_journal", project="OPS", types=["answer"])
+
+    assert selected["head"] == note.seq
+    assert empty["head"] == 0
 
 
 # --- Пробуждение оповещением ----------------------------------------------------------
