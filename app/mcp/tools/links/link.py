@@ -45,8 +45,9 @@ def register(tools: Toolset) -> None:
         a cycle is refused with `link_cycle_detected`, a link of a task to itself with
         `link_self_not_allowed`.
 
-        `parent` and `child` set the hierarchy, shown by `get_task` in the fields
-        `parent` and `children` rather than in `links`. A task has one parent: a second
+        `parent` and `child` set the hierarchy, shown by `get_task` as the field `parent`
+        and the count `relations.child_count`; `list_task_links` lists every link of a
+        task. A task has one parent: a second
         one is refused with `task_has_parent`, the current parent named in
         `details.parent`.
 

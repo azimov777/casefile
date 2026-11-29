@@ -233,6 +233,7 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 
 **Links**
 - `link` — links two tasks and files `link_added` in both cases, or attaches a task to a discussion
+- `list_task_links` — lists the links of a task, one line each: key, kind, title, status
 - `unlink` — removes a link and files `link_removed` in both cases, or detaches a task from a discussion
 
 **Projects & participants**

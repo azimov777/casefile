@@ -294,6 +294,19 @@ async def read_task(session: AsyncSession, key: str, *, actor: Actor) -> Task:
     return await get_task(session, key)
 
 
+async def read_task_links(
+    session: AsyncSession, key: str, *, actor: Actor
+) -> list[links_service.TaskLink]:
+    """Связи задачи с обеих сторон, каждая под именем со стороны этой задачи (TRK-859).
+
+    Тот же набор, что в пакете: связь с задачей закрытого агенту проекта не показывается
+    (TRK~28#6). Порядок — по времени связи, как его отдаёт `list_links`.
+    """
+    task = await read_task(session, key, actor=actor)
+    links = await links_service.list_links(session, task, actor=actor)
+    return [link for link in links if is_open(actor.project_access, link.other.project_id)]
+
+
 async def read_task_package(session: AsyncSession, key: str, *, actor: Actor) -> TaskPackage:
     """Собирает пакет преемника: карточка, связи, признаки, сводка, вопросы, опись, переходы.
 

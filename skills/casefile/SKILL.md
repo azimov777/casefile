@@ -38,6 +38,9 @@ Read before you act, because the case already holds choices you must not redo:
 - decisions and attempts, failed ones included — `read_entries(key="TRK-42", types=["decision", "attempt"])`;
 - if there is a `parent`: its summary and its decisions bind this task —
   `get_task(key="TRK-40")`, `read_entries(key="TRK-40", types=["decision"])`;
+- `relations` of `get_task` counts the other links (children, `blocks`, `blocked_by`,
+  `relates`); `list_task_links(key="TRK-42")` lists them one line each — key, kind, title,
+  status — so you pick by title which task to open;
 - the decisions the task relies on come in `decisions` of `get_task` with their status;
   a superseded one names its successor, and `search_tasks(decision=["TRK#15"])` lists
   the tasks done under it. They are not all that binds the work: read the knowledge of

@@ -279,6 +279,28 @@ async def call(session: ClientSession, tool: str, /, **arguments: Any) -> dict[s
     return result.structured_content
 
 
+def package_as_mcp(package: dict[str, Any]) -> dict[str, Any]:
+    """Пакет задачи REST в форме MCP (TRK-859): связи числом.
+
+    REST отдаёт `parent` с целью, `children` и `links` списками (интерфейс читает их из
+    пакета); MCP — `parent` без цели и `relations` с числами по видам, а перечень связей
+    даёт `list_task_links`.
+    """
+    shaped = dict(package)
+    children, links = shaped.pop("children"), shaped.pop("links")
+    parent = shaped["parent"]
+    if parent is not None:
+        shaped["parent"] = {key: parent[key] for key in ("key", "title", "status")}
+    shaped["relations"] = {
+        "child_count": len(children),
+        **{
+            kind: sum(1 for link in links if link["kind"] == kind)
+            for kind in ("blocks", "blocked_by", "relates")
+        },
+    }
+    return shaped
+
+
 def without_empty_standing(value: Any) -> Any:
     """Ответ REST в форме MCP: у записи без статуса `status` и `superseded_by` в REST —
     `null`, а MCP их не отдаёт вовсе (TRK-665); так же `lifted_by` у записи, которая не
