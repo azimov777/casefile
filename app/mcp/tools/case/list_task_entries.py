@@ -41,7 +41,7 @@ def register(tools: Toolset) -> None:
         question, a link the other task with its title, an attach or detach the discussion
         with its title.
 
-        `limit` is at most 44 here; a larger one is refused with `invalid_page_size`.
+        A page holds up to 44 rows: `limit` above 44 gets `invalid_page_size`.
 
         Filters combine with `and`. `total` is the number of all entries the filters match
         at the moment of reading, `next_cursor: null` means the last page of that moment;

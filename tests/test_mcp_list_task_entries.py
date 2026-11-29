@@ -208,4 +208,4 @@ async def test_the_description_names_the_largest_page(
     async with mcp_session(task_secret) as session:
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
 
-    assert f"at most {HEADING_PAGE_LIMIT} here" in (tools["list_task_entries"].description or "")
+    assert f"up to {HEADING_PAGE_LIMIT} rows" in (tools["list_task_entries"].description or "")
