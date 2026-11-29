@@ -2153,8 +2153,8 @@ async def test_a_link_is_named_from_the_side_that_asks(
         unlinked = await call(session, "get_task", key=key)
         unlinked_links = await call(session, "list_task_links", key=key)
 
-    assert [item["kind"] for item in blocked["items"]] == ["blocked_by"]
-    assert [item["kind"] for item in other_side["items"]] == ["blocks"]
+    assert [item["this_task_is"] for item in blocked["items"]] == ["blocked_by"]
+    assert [item["this_task_is"] for item in other_side["items"]] == ["blocks"]
     assert counted["relations"]["blocked_by"] == 1
     assert counted["features"]["blocked"] is True
     assert "task_blocked" in refused
@@ -2241,10 +2241,12 @@ async def test_a_closed_task_carries_its_continuation_but_takes_no_blocker(
         )
 
     assert closed_package["task"]["status"] == "cancelled"
-    assert [(item["kind"], item["key"], item["status"]) for item in closed_links["items"]] == [
-        ("relates", continuation["key"], "backlog")
+    assert [
+        (item["this_task_is"], item["key"], item["status"]) for item in closed_links["items"]
+    ] == [("relates", continuation["key"], "backlog")]
+    assert [(item["this_task_is"], item["key"]) for item in grown_links["items"]] == [
+        ("relates", key)
     ]
-    assert [(item["kind"], item["key"]) for item in grown_links["items"]] == [("relates", key)]
     assert "task_closed" in refused
 
 
@@ -2492,7 +2494,7 @@ async def test_get_task_counts_the_links_and_list_task_links_names_them(
     — числом в `get_task`, строками в методе.
 
     В ответе `get_task` нет полей `children` и `links`; метод отдаёт ровно шесть строк с
-    `key`, `kind` и `title`, а вид назван ролью спрошенной задачи.
+    `key`, `this_task_is` и `title`, а вид назван ролью спрошенной задачи.
     """
     middle = await make_task(
         db_session, actor=task_actor, project=project, title="средняя", description="описание"
@@ -2527,13 +2529,13 @@ async def test_get_task_counts_the_links_and_list_task_links_names_them(
     assert package["relations"] == {"child_count": 2, "blocks": 0, "blocked_by": 0, "relates": 3}
     jsonschema.validate(listed, declared["list_task_links"])
     assert len(listed["items"]) == 6
-    assert all({"key", "kind", "title"} <= set(line) for line in listed["items"])
-    assert sorted((line["kind"], line["key"]) for line in listed["items"]) == sorted(
+    assert all({"key", "this_task_is", "title"} <= set(line) for line in listed["items"])
+    assert sorted((line["this_task_is"], line["key"]) for line in listed["items"]) == sorted(
         [("child", parent_key)]
         + [("parent", key) for key in kid_keys]
         + [("relates", item.key) for item in related]
     )
-    assert [(line["kind"], line["key"]) for line in from_parent["items"]] == [
+    assert [(line["this_task_is"], line["key"]) for line in from_parent["items"]] == [
         ("parent", middle_key)
     ]
     assert listed["next_cursor"] is None

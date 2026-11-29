@@ -19,12 +19,13 @@ from app.services.links import TaskLink
 class TaskLinkLineView(BaseModel):
     """One link of the task: the task on the other side, named by its title."""
 
-    key: str = Field(description="Key of the task on the other side of the link")
-    kind: LinkKindSchema = Field(
+    key: str = Field(description="Key of the other task: the one on the other side of the link")
+    this_task_is: LinkKindSchema = Field(
         description=(
-            "Role of the asked task toward `key`: `parent` means the asked task is the "
-            "parent of `key`, `child` that it is the child of `key`; `blocks`, `blocked_by`, "
-            "`relates` read the same way"
+            "Role of the asked task toward `key`, read as «this task <role> key»: `blocks` "
+            "means the asked task blocks `key`, `blocked_by` that `key` blocks it, `parent` "
+            "that it is the parent of `key`, `child` that it is the child of `key`, `relates` "
+            "that the two are related"
         )
     )
     title: str = Field(description=f"Title of `key`, up to {MAX_TITLE_LENGTH} characters")
@@ -47,7 +48,7 @@ def line(value: TaskLink) -> TaskLinkLineView:
     """Связь строкой: ключ другой задачи, вид со стороны спрашиваемой, название и статус."""
     return TaskLinkLineView(
         key=value.other.key,
-        kind=value.kind,
+        this_task_is=value.kind,
         title=value.other.title,
         status=value.other.status,
     )
@@ -62,12 +63,12 @@ def register(tools: Toolset) -> None:
         key: TaskKeyArg, limit: LimitArg = None, cursor: CursorArg = None
     ) -> PageView[TaskLinkLineView]:
         """Lists the links of one task, one page at a time, oldest link first: `key` and
-        `title` of the task on the other side, `kind` and `status`. `limit` is at most 99 here;
+        `title` of the other task, `this_task_is` and `status`. `limit` is at most 99 here;
         a larger one is refused with `invalid_page_size`.
 
-        `kind` is the role of the asked task: a task that blocks another sees `blocks`,
-        the blocked one sees `blocked_by`; the children of a task are its lines with `parent`,
-        its own parent is the line with `child`. `get_task` shows how many links there are
+        `this_task_is` is the role of the asked task, not of `key`: «this task blocks `key`»
+        is `blocks`, «this task is blocked by `key`» is `blocked_by`; the children of the
+        asked task are its lines with `parent`, its own parent is the line with `child`. `get_task` shows how many links there are
         (`parent`, `relations`). Open a linked task with `get_task`.
         """
         async with runtime.call() as (session, actor):
