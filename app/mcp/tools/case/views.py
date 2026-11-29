@@ -5,7 +5,7 @@
 `app/mcp/views.py`.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -33,6 +33,7 @@ from app.domain.case import (
     read_payload,
 )
 from app.domain.files import FileCard
+from app.domain.write_limits import OverLimit
 from app.mcp.enums import (
     AnswerOutcomeSchema,
     AreaLinkKindSchema,
@@ -44,7 +45,14 @@ from app.mcp.enums import (
     TaskStatusSchema,
     VerdictOutcomeSchema,
 )
-from app.mcp.views import AttachedFileView, AuthorView, attached_file, author
+from app.mcp.views import (
+    AttachedFileView,
+    AuthorView,
+    OverLimitMarked,
+    attached_file,
+    author,
+    over_limit_views,
+)
 from app.services.decisions import Standing
 
 
@@ -474,7 +482,7 @@ def entry(
 # ответа, вердикта и резолюции (`app/domain/case.py`, `TITLED_ENTRY_TYPES`), и присланный
 # агентом. Тип поля остался `str | None`: ответ, сохранённый до этой правки, в ключах
 # идемпотентности несёт `null`, и повтор обязан его поднять (`TRK/mcp#21`).
-class AppendedEntryView(BaseModel):
+class AppendedEntryView(OverLimitMarked):
     """A filed entry, by its address rather than its content; the entry in full is
     returned by `read_entries`.
     """
@@ -495,7 +503,9 @@ class AppendedEntryView(BaseModel):
     created_at: datetime
 
 
-def appended_entry(value: Entry, *, task_key: str) -> AppendedEntryView:
+def appended_entry(
+    value: Entry, *, task_key: str, over_limit: Iterable[OverLimit] = ()
+) -> AppendedEntryView:
     """Ответ подшивающего инструмента: чем запись адресуют, без самой записи.
 
     Почему не запись целиком — в шапке `app/mcp/views.py`. Заголовок — всегда заголовок
@@ -508,6 +518,7 @@ def appended_entry(value: Entry, *, task_key: str) -> AppendedEntryView:
         author=author(value.author),
         title=value.title,
         created_at=value.created_at,
+        over_limit=over_limit_views(over_limit),
     )
 
 
@@ -517,7 +528,7 @@ def appended_entry(value: Entry, *, task_key: str) -> AppendedEntryView:
 # идемпотентности без `discussion`, и повтор вчерашнего вызова обязан подняться этой же
 # моделью (`TRK/mcp#21`, «Сузить форму ответа создающего инструмента можно,
 # расширить — нельзя»).
-class AppendedDiscussionEntryView(BaseModel):
+class AppendedDiscussionEntryView(OverLimitMarked):
     """A filed question, answer or conclusion, by its address rather than its content;
     the entry in full is returned by `read_project_entries` for a discussion and by
     `read_entries` for a task.
@@ -547,6 +558,7 @@ def appended_discussion_entry(
     discussion: str | None = None,
     task_key: str | None = None,
     attached_task: str | None = None,
+    over_limit: Iterable[OverLimit] = (),
 ) -> AppendedDiscussionEntryView:
     """Ответ подшивки в дело обсуждения — или в дело задачи у ответа на прежний вопрос.
     Владелец — ровно один, как у `entry`. `attached_task` — ключ задачи, которую `ask`
@@ -561,6 +573,7 @@ def appended_discussion_entry(
         title=value.title,
         created_at=value.created_at,
         attached_task=attached_task,
+        over_limit=over_limit_views(over_limit),
     )
 
 
@@ -569,7 +582,7 @@ def appended_discussion_entry(
 # присылает сам агент (`app/domain/case.py`, `PROJECT_ENTRY_TYPES`), и поле всегда было бы
 # `null`. Поле адреса осталось `project_key` — форма ответа создающего инструмента живёт
 # сутки в ключах идемпотентности, и переименование уронило бы повтор вчерашнего вызова.
-class AppendedProjectEntryView(BaseModel):
+class AppendedProjectEntryView(OverLimitMarked):
     """A filed project, area or discussion case entry, by its address rather than its content;
     the entry in full is returned by `read_project_entries`.
     """
@@ -588,7 +601,9 @@ class AppendedProjectEntryView(BaseModel):
     created_at: datetime
 
 
-def appended_project_entry(value: Entry, *, project_key: str) -> AppendedProjectEntryView:
+def appended_project_entry(
+    value: Entry, *, project_key: str, over_limit: Iterable[OverLimit] = ()
+) -> AppendedProjectEntryView:
     """Ответ `add_project_entry`: адрес записи в деле проекта, без самой записи."""
     return AppendedProjectEntryView(
         no=value.no,
@@ -596,4 +611,5 @@ def appended_project_entry(value: Entry, *, project_key: str) -> AppendedProject
         project_key=project_key,
         author=author(value.author),
         created_at=value.created_at,
+        over_limit=over_limit_views(over_limit),
     )

@@ -8,29 +8,28 @@ arguments.py`): вторая копия разошлась бы с первой 
 
 from typing import Annotated
 
-from pydantic import Field
+from app.domain import write_limits as limits
+from app.mcp.arguments import text_field
 
 ConclusionDecidedArg = Annotated[
     str,
-    Field(
-        description=(
-            "What is decided, each line with a reference to the entry it follows from "
-            "(`TRK~7#4`), or `nothing`. Its first line becomes the entry title"
-        )
+    text_field(
+        "What is decided, each line with a reference to the entry it follows from "
+        "(`TRK~7#4`), or `nothing`. Its first line becomes the entry title",
+        limits.CONCLUSION_DECIDED,
     ),
 ]
 
 ConclusionSupersededArg = Annotated[
     str,
-    Field(
-        description=(
-            "Which earlier decision, of this discussion or elsewhere, a later answer "
-            "replaced, with references to both, or `nothing`"
-        )
+    text_field(
+        "Which earlier decision, of this discussion or elsewhere, a later answer "
+        "replaced, with references to both, or `nothing`",
+        limits.CONCLUSION_SUPERSEDED,
     ),
 ]
 
 ConclusionOpenArg = Annotated[
     str,
-    Field(description="What is still undecided, with references, or `nothing`"),
+    text_field("What is still undecided, with references, or `nothing`", limits.CONCLUSION_OPEN),
 ]

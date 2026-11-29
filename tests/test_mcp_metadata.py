@@ -29,10 +29,10 @@ import pytest
 from mcp_types import Tool
 
 from app.db.pagination import MAX_PAGE_SIZE, MIN_PAGE_SIZE
-from app.domain.case import MAX_ENTRY_TITLE_LENGTH
 from app.domain.query_language import QUERY_EXAMPLES
 from app.domain.search import Operator, operators_by_field
 from app.domain.tasks import MAX_TITLE_LENGTH, TaskStatus
+from app.domain.write_limits import ENTRY_TITLE
 from conftest import Connect
 
 #: Предел клиента Claude Code на описание инструмента: 2048 единиц UTF-16 (TRK-142#15).
@@ -449,7 +449,8 @@ async def test_add_entry_refs_names_the_area_entry_form(tools: list[Tool]) -> No
 
 async def test_every_title_argument_names_its_length_limit(tools: list[Tool]) -> None:
     """TRK-702: описание заголовка записи и задачи называет предел числом из константы
-    домена, а не литералом, чтобы агент узнавал о нём до вызова, а не из отказа."""
+    домена, а не литералом, чтобы агент узнавал о нём до вызова, а не из отказа. У записи
+    это видимый предел S (TRK-873), а не граница отказа."""
     by_name = {tool.name: tool.input_schema for tool in tools}
     entry_titles = [
         by_name[name]["properties"]["title"]["description"]
@@ -461,7 +462,7 @@ async def test_every_title_argument_names_its_length_limit(tools: list[Tool]) ->
     ]
 
     for text in entry_titles:
-        assert f"up to {MAX_ENTRY_TITLE_LENGTH} characters" in text
+        assert f"up to {ENTRY_TITLE.soft} characters" in text
     for text in task_titles:
         assert f"up to {MAX_TITLE_LENGTH} characters" in text
 

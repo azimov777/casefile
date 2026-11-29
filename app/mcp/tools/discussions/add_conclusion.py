@@ -1,5 +1,6 @@
 """Инструмент `add_conclusion`: итог обсуждения — решено, заменено, открыто — без закрытия."""
 
+from app.domain import write_limits as limits
 from app.mcp.arguments import DiscussionAddressArg, IdempotencyKeyArg
 from app.mcp.idempotency import Once
 from app.mcp.tools.case.views import AppendedDiscussionEntryView, appended_discussion_entry
@@ -36,6 +37,11 @@ def register(tools: Toolset) -> None:
         """
         async with runtime.call() as (session, actor):
             discussion = await discussions_service.get_discussion(session, key)
+            check = limits.WriteLimits()
+            check.text("decided", decided, limits.CONCLUSION_DECIDED)
+            check.text("superseded", superseded, limits.CONCLUSION_SUPERSEDED)
+            check.text("open", open, limits.CONCLUSION_OPEN)
+            marks = check.finish(key=discussion.address)
 
             async def append() -> AppendedDiscussionEntryView:
                 entry = await case_service.add_conclusion(
@@ -46,7 +52,9 @@ def register(tools: Toolset) -> None:
                     superseded=superseded,
                     open=open,
                 )
-                return appended_discussion_entry(entry, discussion=discussion.address)
+                return appended_discussion_entry(
+                    entry, discussion=discussion.address, over_limit=marks
+                )
 
             return await Once.of(add_conclusion, session, actor, idempotency_key).run(
                 result=AppendedDiscussionEntryView,
