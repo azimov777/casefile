@@ -48,7 +48,8 @@ from app.domain.search import (
     searchable_names,
     selectable_names,
 )
-from app.domain.tasks import PARENT_GOAL_LIMIT, feature_names
+from app.domain.tasks import MAX_TASK_KEY_LENGTH, PARENT_GOAL_LIMIT, feature_names
+from app.mcp.tools.links.list_task_links import MAX_LINKS_PAGE
 from app.mcp.tools.tasks.search_tasks import DEFAULT_SEARCH_FIELDS, FieldsArg, QueryArg
 from app.mcp.tools.tasks.views import FeaturesView
 from app.services import case as case_service
@@ -63,6 +64,7 @@ from conftest import (
     call,
     legacy_question,
     make_task,
+    package_as_mcp,
     refuse,
     tool_text,
     without_empty_standing,
@@ -90,6 +92,7 @@ TASK_TOOLS = {
     "list_discussions",
     "link",
     "unlink",
+    "list_task_links",
     "get_project",
     "list_projects",
     "list_participants",
@@ -259,6 +262,7 @@ TOOL_ANNOTATIONS: dict[str, tuple[bool, bool, bool]] = {
     "add_verdict": (False, False, False),
     "link": (False, False, False),
     "unlink": (False, False, False),
+    "list_task_links": (True, False, True),
     "transition": (False, False, False),
     "close_task": (False, False, False),
     # Архив и восстановление: повтор без ключа отвечает `project_archived` или
@@ -451,7 +455,7 @@ async def test_get_task_returns_the_same_package_as_rest(
     response = await auth_client.get(f"/api/v1/tasks/{open_task.key}")
     assert response.status_code == 200, response.text
 
-    assert from_mcp == without_empty_standing(response.json()["data"])
+    assert from_mcp == package_as_mcp(without_empty_standing(response.json()["data"]))
 
 
 async def test_every_tool_declares_the_shape_of_its_answer(
@@ -497,7 +501,7 @@ async def test_the_answer_of_get_task_matches_its_own_declared_schema(
 
     response = await auth_client.get(f"/api/v1/tasks/{open_task.key}")
     assert response.status_code == 200, response.text
-    assert from_mcp == response.json()["data"]
+    assert from_mcp == package_as_mcp(response.json()["data"])
 
 
 async def test_get_task_carries_the_index_and_the_transitions_of_the_table(
@@ -881,18 +885,17 @@ async def test_get_task_shows_the_goal_of_the_parent_and_rest_agrees(
 
     jsonschema.validate(from_child, declared["get_task"])
     assert from_root["parent"] is None
-    assert from_child["parent"] == {
-        "key": root_key,
-        "title": "корень",
-        "status": "backlog",
-        "goal": "в" * PARENT_GOAL_LIMIT,
-        "goal_truncated": True,
-    }
-    assert set(from_root["children"][0]) == {"key", "title", "status"}
+    assert from_child["parent"] == {"key": root_key, "title": "корень", "status": "backlog"}
+    assert from_root["relations"]["child_count"] == 1
 
+    # REST по-прежнему отдаёт родителя с целью, обрезанной одним потолком (TRK-468): цель
+    # читателю MCP даёт `get_task` самого родителя.
     response = await auth_client.get(f"/api/v1/tasks/{child_key}")
     assert response.status_code == 200, response.text
-    assert from_child == response.json()["data"]
+    rest = response.json()["data"]
+    assert rest["parent"]["goal"] == "в" * PARENT_GOAL_LIMIT
+    assert rest["parent"]["goal_truncated"] is True
+    assert from_child == package_as_mcp(rest)
 
 
 async def test_search_tasks_clips_a_long_text_and_says_so(
@@ -1273,13 +1276,13 @@ async def test_create_task_is_born_in_backlog_with_its_parent(
     # выше вызван именно им, без промежуточного поиска.
     assert package["task"]["key"] == child["key"]
 
-    # Родитель и дети — поля карточки, а не виды в `links` (TRK-135): у ребёнка `parent`
-    # называет программу, у программы `children` — ребёнка.
+    # Родитель — поле карточки (TRK-135), дети и остальные связи — числом (TRK-859): у
+    # ребёнка `parent` называет программу, у программы `child_count` считает ребёнка.
     assert package["parent"]["key"] == parent_key
-    assert package["children"] == []
-    assert [item["key"] for item in parent_package["children"]] == [child["key"]]
+    assert package["relations"]["child_count"] == 0
+    assert parent_package["relations"]["child_count"] == 1
     assert parent_package["parent"] is None
-    assert package["links"] == parent_package["links"] == []
+    assert not {"children", "links"} & set(package)
 
 
 async def test_a_child_born_with_a_parent_takes_no_second_one(
@@ -1327,10 +1330,7 @@ async def test_a_child_born_with_a_parent_takes_no_second_one(
         assert "task_has_parent" in text
         assert task.key in text
     assert package["parent"]["key"] == task.key
-    # Время связей в одной транзакции одно, и порядок детей между собой решает `id`.
-    assert sorted(item["key"] for item in program["children"]) == sorted(
-        item["key"] for item in children
-    )
+    assert program["relations"]["child_count"] == len(children)
 
 
 async def test_a_repeated_create_task_answers_with_the_first_task(
@@ -2144,18 +2144,22 @@ async def test_a_link_is_named_from_the_side_that_asks(
             description="Пока не закрыт",
         )
         await call(session, "link", key=key, kind="blocked_by", other=blocker["key"])
-        blocked = await call(session, "get_task", key=key)
-        other_side = await call(session, "get_task", key=blocker["key"])
+        blocked = await call(session, "list_task_links", key=key)
+        other_side = await call(session, "list_task_links", key=blocker["key"])
+        counted = await call(session, "get_task", key=key)
         refused = await refuse(session, "transition", key=key, to="in_progress")
 
         await call(session, "unlink", key=blocker["key"], kind="blocks", other=key)
         unlinked = await call(session, "get_task", key=key)
+        unlinked_links = await call(session, "list_task_links", key=key)
 
-    assert [item["kind"] for item in blocked["links"]] == ["blocked_by"]
-    assert [item["kind"] for item in other_side["links"]] == ["blocks"]
-    assert blocked["features"]["blocked"] is True
+    assert [item["this_task_is"] for item in blocked["items"]] == ["blocked_by"]
+    assert [item["this_task_is"] for item in other_side["items"]] == ["blocks"]
+    assert counted["relations"]["blocked_by"] == 1
+    assert counted["features"]["blocked"] is True
     assert "task_blocked" in refused
-    assert unlinked["links"] == []
+    assert unlinked_links["items"] == []
+    assert unlinked["relations"]["blocked_by"] == 0
     assert unlinked["features"]["blocked"] is False
 
 
@@ -2230,17 +2234,17 @@ async def test_a_closed_task_carries_its_continuation_but_takes_no_blocker(
         )
         await call(session, "link", key=continuation["key"], kind="relates", other=key)
         closed_package = await call(session, "get_task", key=key)
-        grown_package = await call(session, "get_task", key=continuation["key"])
+        closed_links = await call(session, "list_task_links", key=key)
+        grown_links = await call(session, "list_task_links", key=continuation["key"])
         refused = await refuse(
             session, "link", key=continuation["key"], kind="blocked_by", other=key
         )
 
     assert closed_package["task"]["status"] == "cancelled"
     assert [
-        (item["kind"], item["other"]["key"], item["other"]["status"])
-        for item in closed_package["links"]
+        (item["this_task_is"], item["key"], item["status"]) for item in closed_links["items"]
     ] == [("relates", continuation["key"], "backlog")]
-    assert [(item["kind"], item["other"]["key"]) for item in grown_package["links"]] == [
+    assert [(item["this_task_is"], item["key"]) for item in grown_links["items"]] == [
         ("relates", key)
     ]
     assert "task_closed" in refused
@@ -2477,3 +2481,158 @@ def test_the_description_names_the_wrong_shape_and_it_is_really_wrong() -> None:
     assert QUERY_WRONG_SHAPE in description
     with pytest.raises(InvalidSearchQueryError):
         parse_query(QUERY_WRONG_SHAPE)
+
+
+async def test_get_task_counts_the_links_and_list_task_links_names_them(
+    mcp_session: Connect,
+    db_session: AsyncSession,
+    task_actor: Actor,
+    project: Project,
+    task_secret: str,
+) -> None:
+    """TRK-859: родитель, двое детей и три `relates`
+    — числом в `get_task`, строками в методе.
+
+    В ответе `get_task` нет полей `children` и `links`; метод отдаёт ровно шесть строк с
+    `key`, `this_task_is` и `title`, а вид назван ролью спрошенной задачи.
+    """
+    middle = await make_task(
+        db_session, actor=task_actor, project=project, title="средняя", description="описание"
+    )
+    others = [
+        await make_task(
+            db_session, actor=task_actor, project=project, title=f"др {n}", description="описание"
+        )
+        for n in range(6)
+    ]
+    parent, kids, related = others[0], others[1:3], others[3:]
+    await links_service.add_link(db_session, parent, middle, actor=task_actor, kind=LinkKind.PARENT)
+    for kid in kids:
+        await links_service.add_link(
+            db_session, middle, kid, actor=task_actor, kind=LinkKind.PARENT
+        )
+    for item in related:
+        await links_service.add_link(
+            db_session, middle, item, actor=task_actor, kind=LinkKind.RELATES
+        )
+    middle_key, parent_key = middle.key, parent.key
+    kid_keys = [kid.key for kid in kids]
+
+    async with mcp_session(task_secret) as session:
+        package = await call(session, "get_task", key=middle_key)
+        listed = await call(session, "list_task_links", key=middle_key)
+        from_parent = await call(session, "list_task_links", key=parent_key)
+        declared = {tool.name: tool.output_schema for tool in (await session.list_tools()).tools}
+
+    assert not {"children", "links"} & set(package)
+    assert package["parent"] == {"key": parent_key, "title": "др 0", "status": "backlog"}
+    assert package["relations"] == {"child_count": 2, "blocks": 0, "blocked_by": 0, "relates": 3}
+    jsonschema.validate(listed, declared["list_task_links"])
+    assert len(listed["items"]) == 6
+    assert all({"key", "this_task_is", "title"} <= set(line) for line in listed["items"])
+    assert sorted((line["this_task_is"], line["key"]) for line in listed["items"]) == sorted(
+        [("child", parent_key)]
+        + [("parent", key) for key in kid_keys]
+        + [("relates", item.key) for item in related]
+    )
+    assert [(line["this_task_is"], line["key"]) for line in from_parent["items"]] == [
+        ("parent", middle_key)
+    ]
+    assert listed["next_cursor"] is None
+
+
+async def _long_linked_task(
+    db_session: AsyncSession,
+    task_actor: Actor,
+    project: Project,
+    count: int,
+    filler: str = "я",
+) -> tuple[str, list[str]]:
+    """Задача с `count` связями; у каждой другой задачи название в 255 знаков из `filler`."""
+    hub = await make_task(
+        db_session, actor=task_actor, project=project, title="узел", description="описание"
+    )
+    kinds = (LinkKind.BLOCKS, LinkKind.BLOCKED_BY, LinkKind.RELATES, LinkKind.PARENT)
+    keys: list[str] = []
+    for number in range(count):
+        other = await make_task(
+            db_session,
+            actor=task_actor,
+            project=project,
+            title=f"{number:03}" + filler * 252,
+            description="описание",
+        )
+        await links_service.add_link(
+            db_session, hub, other, actor=task_actor, kind=kinds[number % len(kinds)]
+        )
+        keys.append(other.key)
+    return hub.key, keys
+
+
+async def test_list_task_links_walks_every_link_once_by_pages(
+    mcp_session: Connect,
+    db_session: AsyncSession,
+    task_actor: Actor,
+    project: Project,
+    task_secret: str,
+) -> None:
+    """TRK-859: связей больше одной страницы — обход даёт каждую ровно один раз, по порядку."""
+    hub_key, keys = await _long_linked_task(db_session, task_actor, project, 12)
+
+    async with mcp_session(task_secret) as session:
+        walked: list[str] = []
+        cursor = None
+        pages = 0
+        while True:
+            answer = await call(session, "list_task_links", key=hub_key, limit=5, cursor=cursor)
+            pages += 1
+            assert len(answer["items"]) <= 5
+            walked += [item["key"] for item in answer["items"]]
+            cursor = answer["next_cursor"]
+            if cursor is None:
+                break
+        whole = await call(session, "list_task_links", key=hub_key, limit=MAX_LINKS_PAGE)
+        too_big = await refuse(session, "list_task_links", key=hub_key, limit=MAX_LINKS_PAGE + 1)
+        broken = await refuse(session, "list_task_links", key=hub_key, cursor="не курсор")
+        declared = {tool.name: tool.input_schema for tool in (await session.list_tools()).tools}
+
+    assert pages == 3
+    # Время связей в одной транзакции одно, порядок равных решает `id`: он один на любой странице.
+    assert walked == [item["key"] for item in whole["items"]]
+    assert sorted(walked) == sorted(keys)
+    assert whole["next_cursor"] is None
+    assert "invalid_page_size" in too_big
+    assert "invalid_cursor" in broken
+    assert set(declared["list_task_links"]["properties"]) == {"key", "limit", "cursor"}
+
+
+async def test_a_full_page_of_task_links_stays_under_the_response_limit(
+    mcp_session: Connect,
+    db_session: AsyncSession,
+    task_actor: Actor,
+    project: Project,
+    task_secret: str,
+) -> None:
+    """TRK-859: страница при наибольшем `limit` и названиях по 255 знаков — не длиннее 35 000.
+
+    Длина — в знаках компактного JSON `structuredContent`, как в расчёте TRK-857#15. Ключи
+    здесь короче наибольшего (36 знаков), разницу добавляет расчёт: каждая строка.
+    """
+    hub_key, _ = await _long_linked_task(db_session, task_actor, project, MAX_LINKS_PAGE + 3)
+
+    async with mcp_session(task_secret) as session:
+        result = await session.call_tool(
+            "list_task_links", {"key": hub_key, "limit": MAX_LINKS_PAGE}
+        )
+
+    assert not result.is_error
+    rows = result.structured_content["items"]
+    assert len(rows) == MAX_LINKS_PAGE
+    assert result.structured_content["next_cursor"] is not None
+    assert all(len(row["title"]) == 255 for row in rows)
+    structured = len(
+        json.dumps(result.structured_content, ensure_ascii=False, separators=(",", ":"))
+    )
+    total = structured + (MAX_TASK_KEY_LENGTH - len(rows[0]["key"])) * len(rows)
+    print(f"LINKS_PAGE rows={len(rows)} structured={structured} total={total}")
+    assert total <= 35_000

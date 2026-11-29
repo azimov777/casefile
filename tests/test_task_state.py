@@ -13,7 +13,7 @@ import jsonschema
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import Connect, call
+from tests.conftest import Connect, call, package_as_mcp
 
 from app.db.models.task import Task
 from app.domain.authors import Author, AuthorKind
@@ -268,18 +268,28 @@ async def test_brief_has_only_the_header_state_features_and_transitions(
     assert brief["state"] == full["state"]
     assert brief["features"] == full["features"]
     assert brief["transitions"] == full["transitions"]
-    for dropped in ("links", "index", "decisions", "summary", "questions", "remarks", "children"):
+    for dropped in (
+        "links",
+        "index",
+        "decisions",
+        "summary",
+        "questions",
+        "remarks",
+        "children",
+        "relations",
+    ):
         assert dropped not in brief
     for section in ("goal", "context", "constraints", "output", "checks", "project"):
         assert section not in brief["task"]
-    assert {"task", "parent", "children", "links", "decisions", "features", "summary"} <= set(full)
+    assert {"task", "parent", "relations", "decisions", "features", "summary"} <= set(full)
+    assert not {"children", "links"} & set(full)
     assert {"goal", "checks", "project", "description"} <= set(full["task"])
 
     response = await auth_client.get(f"/api/v1/tasks/{key}", params={"brief": "true"})
     assert response.status_code == 200, response.text
     assert response.json()["data"] == brief
     rest_full = await auth_client.get(f"/api/v1/tasks/{key}")
-    assert rest_full.json()["data"] == full
+    assert package_as_mcp(rest_full.json()["data"]) == full
 
 
 async def test_brief_names_the_parent_without_its_goal(

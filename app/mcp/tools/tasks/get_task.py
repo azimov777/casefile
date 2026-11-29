@@ -1,24 +1,22 @@
 """Инструмент `get_task`: пакет преемника — всё о задаче одним вызовом.
 
-Пакет совпадает с `GET /api/v1/tasks/{key}` поле в поле; связи здесь — со стороны этой
-задачи, опись дела — строками из `app/mcp/tools/case/views.py`.
+Пакет совпадает с `GET /api/v1/tasks/{key}` поле в поле; связи — числом (`relations`), их
+список даёт `list_task_links`; опись дела — строками из `app/mcp/tools/case/views.py`.
 """
 
-from datetime import datetime
 from typing import Annotated
 
 import pydantic_core
 from mcp_types import CallToolResult, TextContent
 from pydantic import BaseModel, Field
 
-from app.domain.tasks import PARENT_GOAL_LIMIT, clip_parent_goal
+from app.domain.links import LinkKind
 from app.mcp.arguments import TaskKeyArg
-from app.mcp.enums import DecisionStatusSchema, LinkKindSchema, TaskStatusSchema
+from app.mcp.enums import DecisionStatusSchema, TaskStatusSchema
 from app.mcp.tools.case.views import EntryView, HeadingView, entry, heading
 from app.mcp.tools.tasks.state import TaskBriefCardView, TaskStateView, task_state
 from app.mcp.tools.tasks.views import FeaturesView, TaskView, features, task
 from app.mcp.toolset import READ_ONLY, Toolset
-from app.mcp.views import AuthorView, author
 from app.services import tasks as tasks_service
 from app.services.decisions import CitedDecision, DecisionRef
 from app.services.discussions import TaskDiscussion
@@ -34,24 +32,13 @@ class LinkOtherView(BaseModel):
     status: TaskStatusSchema
 
 
-class ParentCardView(LinkOtherView):
-    """Parent task: key, title, status and its goal."""
+class RelationsView(BaseModel):
+    """Links of the task by number, except the parent, which is the field `parent`."""
 
-    goal: str = Field(
-        description=f"The parent's `goal` section, cut at {PARENT_GOAL_LIMIT} characters"
-    )
-    goal_truncated: bool = Field(
-        description="`true` when `goal` was cut and the full text is longer"
-    )
-
-
-class LinkView(BaseModel):
-    """Link seen from this task: `kind` is the role of this task."""
-
-    kind: LinkKindSchema
-    other: LinkOtherView
-    author: AuthorView
-    created_at: datetime
+    child_count: int = Field(description="How many children the task has")
+    blocks: int = Field(description="How many tasks this task blocks")
+    blocked_by: int = Field(description="How many tasks block this task, closed ones included")
+    relates: int = Field(description="How many tasks are linked to this one as `relates`")
 
 
 def link_other(value: TaskLink) -> LinkOtherView:
@@ -59,20 +46,13 @@ def link_other(value: TaskLink) -> LinkOtherView:
     return LinkOtherView(key=value.other.key, title=value.other.title, status=value.other.status)
 
 
-def link(value: TaskLink) -> LinkView:
-    """Связь со стороны своей задачи: вид назван ролью **этой** задачи.
-
-    В `other` лежит задача на **другом** конце — сторону вычислил сценарий, и определять
-    её здесь во второй раз не нужно и неверно: канонизация могла записать связь в
-    обратном порядке (`TRK/mcp#7`).
-    """
-    return LinkView(
-        kind=value.kind,
-        other=LinkOtherView(
-            key=value.other.key, title=value.other.title, status=value.other.status
-        ),
-        author=author(value.author),
-        created_at=value.created_at,
+def relations(package: TaskPackage) -> RelationsView:
+    """Связи задачи числом по видам; родитель — полем `parent` рядом, он у задачи один."""
+    return RelationsView(
+        child_count=len(package.children),
+        blocks=sum(1 for item in package.links if item.kind is LinkKind.BLOCKS),
+        blocked_by=sum(1 for item in package.links if item.kind is LinkKind.BLOCKED_BY),
+        relates=sum(1 for item in package.links if item.kind is LinkKind.RELATES),
     )
 
 
@@ -147,24 +127,17 @@ def task_discussion(value: TaskDiscussion) -> TaskDiscussionView:
     )
 
 
-def parent_card(value: TaskLink) -> ParentCardView:
-    """Родитель в карточке ребёнка: как `link_other`, плюс цель не длиннее потолка."""
-    goal, truncated = clip_parent_goal(value.other.goal)
-    return ParentCardView(**link_other(value).model_dump(), goal=goal, goal_truncated=truncated)
-
-
 # Пакет преемника: всё, что нужно агенту с чистым контекстом, одним вызовом.
 class TaskPackageView(BaseModel):
     """Task package, `state` first; `brief=true` leaves out all but the fields it names."""
 
     state: TaskStateView
     task: TaskView | TaskBriefCardView
-    #: Родитель и дети — полями, а не видами в `links` (TRK-135): имя поля и есть ответ
-    #: на «кто родитель», область разбирать не нужно.
-    parent: ParentCardView | LinkOtherView | None
+    #: Родитель — единственная связь, названная ключом и названием; цели у него здесь нет
+    #: (TRK-859): она в его собственном `get_task`.
+    parent: LinkOtherView | None
     #: Поля ниже в кратком ответе отсутствуют (`brief=true`), поэтому в схеме не обязательны.
-    children: list[LinkOtherView] = Field(default=None)  # type: ignore[assignment]
-    links: list[LinkView] = Field(default=None)  # type: ignore[assignment]
+    relations: RelationsView = Field(default=None)  # type: ignore[assignment]
     decisions: list[CitedDecisionView] = Field(
         default=None,  # type: ignore[assignment]
         description=(
@@ -199,9 +172,8 @@ def task_package(package: TaskPackage) -> TaskPackageView:
     return TaskPackageView(
         state=task_state(package.state),
         task=task(package.task),
-        parent=None if package.parent is None else parent_card(package.parent),
-        children=[link_other(item) for item in package.children],
-        links=[link(item) for item in package.links],
+        parent=None if package.parent is None else link_other(package.parent),
+        relations=relations(package),
         decisions=[cited_decision(item) for item in package.decisions],
         features=features(package.features),
         summary=None if package.summary is None else entry(package.summary, task_key=key),
@@ -258,8 +230,8 @@ def register(tools: Toolset) -> None:
 
     @tools.tool(title="Get task", annotations=READ_ONLY)
     async def get_task(key: TaskKeyArg, brief: BriefArg = False) -> TaskPackageView:
-        """Returns everything about one task in a single call: `state` first, card, parent
-        and children, links from both sides, the project and area decisions it relies on,
+        """Returns everything about one task in a single call: `state` first, card, the
+        parent and the number of its other links, the project and area decisions it relies on,
         computed features, latest summary, open questions of its case, unresolved remarks,
         the discussions it is attached to, case index and transition targets.
 
@@ -270,10 +242,10 @@ def register(tools: Toolset) -> None:
         `brief=true` returns `state`, a short `task` header, `parent`, `features` and
         `transitions`; the sections that set the work come without it.
 
-        `parent` and `children` are fields of their own and are absent from `links`,
-        which holds `blocks`, `blocked_by` and `relates`, each named by this task's
-        role. `parent` carries the parent's `goal`, cut when long (`goal_truncated`); the full
-        text, its summary and decisions are in the parent's own case.
+        `parent` is the one parent by key, title and status, `null` for a top-level task.
+        `relations` counts the other links: `child_count`, `blocks`, `blocked_by` and
+        `relates`, named by this task's role. `list_task_links` lists them one line each;
+        the parent's goal, summary and decisions are in the parent's own `get_task`.
 
         The summary covers the case up to its own `no`; entries with a greater `no` are
         returned by `read_entries` with `after_no`. The index carries titles only, and

@@ -453,7 +453,7 @@ def register(tools: Toolset) -> None:
         `key`, its parent in `parent` or a root of its subtree in `under`. Rows are
         ordered by `sort`, latest touched first (`-changed_at`) when it is left out. A long
         text is cut at the installation limit and marked by `<field>_truncated` and
-        `<field>_length`; one task in full, with its case and links, is returned by
+        `<field>_length`; one task in full, with its case and the count of its links, is returned by
         `get_task`. A closed project has no tasks in the results.
 
         An unknown field, operator or value is refused with `search_field_unknown`,

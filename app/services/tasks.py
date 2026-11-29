@@ -55,6 +55,7 @@ from app.db.models.author import created_by_columns
 from app.db.models.entry import Entry
 from app.db.models.project import Project
 from app.db.models.task import Task
+from app.db.pagination import Page, decode_cursor, encode_cursor
 from app.db.project_scope import require_open
 from app.db.repositories import DiscussionRepository, EntryRepository, TaskRepository
 from app.domain import state as state_domain
@@ -292,6 +293,36 @@ async def get_task(session: AsyncSession, key: str) -> Task:
 
 async def read_task(session: AsyncSession, key: str, *, actor: Actor) -> Task:
     return await get_task(session, key)
+
+
+async def read_task_links(
+    session: AsyncSession,
+    key: str,
+    *,
+    actor: Actor,
+    limit: int,
+    cursor: str | None = None,
+) -> Page[links_service.TaskLink]:
+    """Страница связей задачи с обеих сторон, каждая под именем со стороны этой задачи (TRK-859).
+
+    Тот же набор, что в пакете: связь с задачей закрытого агенту проекта не показывается
+    (TRK~28#6). Порядок — `(created_at, id)` строки связи, как отдаёт `list_links`: он
+    не меняется между чтениями, и обход страниц не теряет и не повторяет строки даже при
+    равном времени. Курсор — позиция последней отданной строки; связь, снятая между
+    страницами, обход не ломает: берётся всё, что стоит после позиции.
+    """
+    task = await read_task(session, key, actor=actor)
+    links = await links_service.list_links(session, task, actor=actor)
+    shown = [link for link in links if is_open(actor.project_access, link.other.project_id)]
+    if cursor is not None:
+        after = decode_cursor(cursor)
+        shown = [link for link in shown if (link.created_at, link.id) > after]
+    rest = shown[limit:]
+    shown = shown[:limit]
+    return Page(
+        items=shown,
+        next_cursor=encode_cursor(shown[-1].created_at, shown[-1].id) if rest else None,
+    )
 
 
 async def read_task_package(session: AsyncSession, key: str, *, actor: Actor) -> TaskPackage:
