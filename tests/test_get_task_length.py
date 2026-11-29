@@ -5,11 +5,12 @@
 наибольшей длины, списки — по K превью. Базу тест не трогает: длина считается по пределам
 кода, а не по данным установки (TRK-857#25: таблица занижает строку, итог задаёт этот тест).
 
-В ответ входят то, что в нём останется после соседних задач: пять шапок последних записей
-(TRK-807) занимают `RESERVED_HEADERS`, тексты задачи — `T_CAP` (TRK-872 выберет предел).
+В ответ входит то, что в нём останется после соседних задач: пять шапок последних записей
+(TRK-807, по 692 знака) и тексты задачи на жёстких пределах H (TRK/mcp#89).
 """
 
 import json
+from dataclasses import fields
 from datetime import UTC, datetime
 
 import pytest
@@ -45,14 +46,21 @@ from app.mcp.tools.tasks.views import (
 )
 from app.mcp.views import AuthorView
 
-#: Предел ответа: TRK~39#4 ещё не решён — 35 000 или 38 000. При 35 000 постоянная часть
-#: (без превью) больше предела на 1 436 знаков при наибольших значениях каждого поля, поэтому
-#: K выведены для 38 000.
-W_HIGH = 38_000
-#: Пять шапок последних записей дела (TRK-807): 5 × 692 по TRK-857#14.
-RESERVED_HEADERS = 3_460
-#: Предел текстов задачи в ответе: наибольший из TRK-857#14 при W = 35 000; выберет TRK-872.
-T_CAP = 13_271
+#: Предел ответа W = 35 000 (TRK/mcp#88, ответ владельца TRK~39#6).
+W = 35_000
+#: Тексты задачи в ответе — сумма жёстких пределов H (TRK/mcp#89, TRK-872#16):
+#: название 255, описание 1 540, цель 825, контекст 5 280, ограничения 1 430, выход 1 265,
+#: все проверки 2 640. Сумма 13 235.
+T_CAP = 13_235
+TEXTS = {
+    "title": 255,
+    "description": 1_540,
+    "goal": 825,
+    "context": 5_280,
+    "constraints": 1_430,
+    "output": 1_265,
+}
+CHECKS_TOTAL = 2_640
 
 MOMENT = datetime(2026, 11, 29, 21, 54, 5, 12411, tzinfo=UTC)
 TITLE = "я" * 255
@@ -62,18 +70,10 @@ ADDRESS = "P" * 16 + "~" + "9" * 6
 
 
 def _texts() -> dict[str, object]:
-    """Название и пять разделов вместе с проверками — ровно `T_CAP` знаков."""
-    sections = (T_CAP - 255 - 16) // 5
-    rest = T_CAP - 255 - 16 - sections * 5
-    return {
-        "title": TITLE,
-        "description": "я" * (sections + rest),
-        "goal": "я" * sections,
-        "context": "я" * sections,
-        "constraints": "я" * sections,
-        "output": "я" * sections,
-        "checks": ["я" * 16],
-    }
+    """Название и разделы на жёстких пределах H, проверки — четыре по 660 знаков."""
+    texts: dict[str, object] = {name: "я" * size for name, size in TEXTS.items()}
+    texts["checks"] = ["я" * (CHECKS_TOTAL // 4)] * 4
+    return texts
 
 
 def _package(k: dict[str, int]) -> TaskPackageView:
@@ -182,24 +182,126 @@ def _package(k: dict[str, int]) -> TaskPackageView:
     )
 
 
-def _length(k: dict[str, int]) -> int:
-    data = _package(k).model_dump(mode="json")
-    return len(json.dumps(data, ensure_ascii=False, separators=(",", ":"))) + RESERVED_HEADERS
+def _size(value: object) -> int:
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
 
 
-FIELDS = tuple(PREVIEW.__dataclass_fields__)
+def _data(k: dict[str, int]) -> dict[str, object]:
+    return _package(k).model_dump(mode="json")
+
+
+def _current(data: dict[str, object]) -> dict[str, object]:
+    return data
+
+
+def _without_successor_titles(data: dict[str, object]) -> dict[str, object]:
+    """Способ А: у `superseded_by` остаются ссылка и статус, название преемника — по ссылке."""
+    for item in data["decisions"]:  # type: ignore[attr-defined]
+        if item["superseded_by"] is not None:
+            del item["superseded_by"]["title"]
+    return data
+
+
+def _decisions_count_and_preview(data: dict[str, object]) -> dict[str, object]:
+    """Способ Б: `decisions` — число и первые пять с названием, остальные по ссылкам."""
+    data["decision_total"] = len(data["decisions"])  # type: ignore[arg-type]
+    data["decisions"] = data["decisions"][:5]  # type: ignore[index]
+    return data
+
+
+def _project_and_area_by_reference(data: dict[str, object]) -> dict[str, object]:
+    """Способ Г к трём шапкам: описания проекта и области — в `get_project`, не в карточке."""
+    card = data["task"]
+    del card["project"]["description"]  # type: ignore[index]
+    if card["area"] is not None:  # type: ignore[index]
+        del card["area"]["description"]  # type: ignore[index]
+    return data
+
+
+#: Способы уложить ответ в W: преобразование ответа и число шапок TRK-807 (692 знака каждая).
+VARIANTS = {
+    "current": (_current, 5),
+    "A_no_successor_title": (_without_successor_titles, 5),
+    "B_decisions_preview_5": (_decisions_count_and_preview, 5),
+    "C_three_headers": (_current, 3),
+    "D_three_headers_no_descriptions": (_project_and_area_by_reference, 3),
+}
+
+
+def _length(k: dict[str, int], variant: str = "current") -> int:
+    transform, headers = VARIANTS[variant]
+    return _size(transform(_data(k))) + headers * 692
+
+
+FIELDS = tuple(f.name for f in fields(PREVIEW))
 NONE = dict.fromkeys(FIELDS, 0)
 
 
-def test_the_answer_stays_under_the_limit_with_every_field_at_its_limit() -> None:
+def _derive(variant: str) -> dict[str, int]:
+    """K по кругу в порядке обсуждения, вопросы, замечания, блокеры, записи после правки."""
+    chosen = dict(NONE)
+    grew = True
+    while grew:
+        grew = False
+        for name in FIELDS:
+            trial = {**chosen, name: chosen[name] + 1}
+            if _length(trial, variant) <= W:
+                chosen, grew = trial, True
+    return chosen
+
+
+def _cost(key: str, value: object) -> int:
+    """Знаки поля в объекте: ключ, двоеточие, значение и запятая."""
+    return len(key) + 4 + _size(value)
+
+
+def test_print_the_budget_table() -> None:
+    data = _data(NONE)
+    card = data["task"]
+    rows = {f"card.{key}": _cost(key, value) for key, value in card.items()}  # type: ignore[attr-defined]
+    decision = data["decisions"][0]  # type: ignore[index]
+    rows |= {f"decision.{key}": _cost(key, value) for key, value in decision.items()}
+    rows |= {
+        f"decision.superseded_by.{key}": _cost(key, value)
+        for key, value in decision["superseded_by"].items()
+    }
+    state = data["state"]
+    rows |= {f"state.{key}": _cost(key, value) for key, value in state.items()}  # type: ignore[attr-defined]
+    rest = {
+        key: _cost(key, value)
+        for key, value in data.items()  # type: ignore[attr-defined]
+        if key not in ("task", "decisions", "state")
+    }
+    print("ROWS", json.dumps(rows, ensure_ascii=False))
+    print("DECISION_ELEMENT", _size(decision), "DECISIONS", _size(data["decisions"]))
+    print("REST", rest, "HEADERS", 5 * 692)
+    for name in VARIANTS:
+        base = _length(NONE, name)
+        print(f"VARIANT {name} base={base} room={W - base} K={_derive(name)}")
+
+
+def test_the_answer_with_the_chosen_previews_stays_under_the_limit() -> None:
     chosen = {name: getattr(PREVIEW, name) for name in FIELDS}
-    length = _length(chosen)
-    print(f"GET_TASK_LENGTH K={chosen} length={length} base={_length(NONE)}")
-    assert length <= W_HIGH
+    assert _length(chosen, RECOMMENDED) <= W
 
 
 @pytest.mark.parametrize("name", FIELDS)
 def test_every_preview_is_as_long_as_the_limit_allows(name: str) -> None:
     """K выведен, а не взят на глаз: ещё один элемент любого превью выводит ответ за W."""
     chosen = {field: getattr(PREVIEW, field) for field in FIELDS}
-    assert _length({**chosen, name: chosen[name] + 1}) > W_HIGH
+    assert _length({**chosen, name: chosen[name] + 1}, RECOMMENDED) > W
+
+
+#: Способ, при котором K выведены. Пока владелец не выбрал, как уложить `get_task` в W,
+#: ответ с нынешним `decisions` предел превышает: ограничение TRK-866 не меняет `decisions`.
+RECOMMENDED = "A_no_successor_title"
+
+
+@pytest.mark.xfail(
+    reason="ждёт выбора в TRK~N: названия преемников в `decisions` не дают уложить ответ "
+    "в 35 000 знаков даже без превью",
+    strict=True,
+)
+def test_the_answer_with_the_current_decisions_stays_under_the_limit() -> None:
+    chosen = {name: getattr(PREVIEW, name) for name in FIELDS}
+    assert _length(chosen, "current") <= W

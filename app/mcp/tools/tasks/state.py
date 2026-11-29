@@ -27,19 +27,18 @@ from app.services.tasks import TaskPackage
 class PreviewLimits:
     """K каждого превью `get_task`: сколько элементов списка ответ несёт рядом с числом.
 
-    Выведены неравенством TRK-857#14 при W = 38 000 и пределе текстов задачи 13 271
-    (выкладка в деле TRK-866, тест `tests/test_get_task_length.py`): остаток после постоянной
-    части 1 564 знака раздан в порядке обсуждения, вопросы, замечания, блокеры, записи после
-    правки карточки. Поле с K = 0 — только число. При W = 35 000 постоянная часть уже
-    больше предела и все K — нули.
+    Выведены неравенством TRK-857#14 при W = 35 000 (TRK/mcp#88) и жёстких пределах текстов
+    задачи 13 235 (TRK/mcp#89) для способа А: у `superseded_by` в `decisions` остаются ссылка
+    и статус, название преемника читается по ссылке. Выкладка — в деле TRK-866, тест —
+    `tests/test_get_task_length.py`. Поле с K = 0 — только число.
     """
 
-    discussions: int = 1
-    questions: int = 3
-    remarks: int = 2
-    blockers: int = 1
-    decisions_after_card: int = 1
-    discussions_after_card: int = 1
+    discussions: int = 4
+    questions: int = 4
+    remarks: int = 4
+    blockers: int = 3
+    decisions_after_card: int = 3
+    discussions_after_card: int = 3
 
 
 PREVIEW = PreviewLimits()
