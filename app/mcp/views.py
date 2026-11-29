@@ -222,6 +222,17 @@ class PageView[ItemT](BaseModel):
     )
 
 
+class CountedPageView[ItemT](PageView[ItemT]):
+    """One page of results and the number of all results of the selection."""
+
+    total: int = Field(
+        description=(
+            "Number of all entries the selection matches at the moment of reading, "
+            "whatever the page shows; entries filed later come after the last number"
+        )
+    )
+
+
 def page[ItemT](items: Iterable[ItemT], *, next_cursor: str | None) -> PageView[ItemT]:
     """Страница выдачи. Форма одна у всех инструментов, которые её отдают.
 

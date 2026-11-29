@@ -209,6 +209,7 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 
 **Case**
 - `read_entries` — returns entry bodies of one task's case, with payload, in number order
+- `list_task_entries` — lists the entries of one task's case by pages without bodies: number, type, author, time, title and what the entry refers to; selects open remarks and questions
 - `add_summary` — files a summary: the handover note of a case, in four parts
 - `add_entry` — files an entry without payload: a decision, attempt, finding, artifact, remark or note
 - `ask` — files a question to registry participants in a discussion; asked about a task, it opens the discussion and attaches the task in the same call

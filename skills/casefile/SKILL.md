@@ -34,6 +34,8 @@ get_task(key="TRK-42")
 
 Read before you act, because the case already holds choices you must not redo:
 
+- the list of the whole case, a row per entry without bodies, by pages with the total —
+  `list_task_entries(key="TRK-42")`; `open=true` keeps unresolved remarks and unanswered questions;
 - entries newer than the summary — `read_entries(key="TRK-42", after_no=<no of the summary>)`;
 - decisions and attempts, failed ones included — `read_entries(key="TRK-42", types=["decision", "attempt"])`;
 - if there is a `parent`: its summary and its decisions bind this task —
