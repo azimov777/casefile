@@ -185,7 +185,9 @@ async def test_mcp_names_no_closed_project_in_the_open_task(
 
     assert leaks(package) == [], package
     assert entries["items"] and leaks(entries) == [], entries
-    assert package["state"]["blockers"] == [CLOSED_PROJECT_LABEL]
+    # Блокер закрытого проекта — числом без имени, не строкой среди ключей (TRK-866).
+    state = package["state"]
+    assert (state["blockers"], state["blocker_total"], state["blockers_hidden"]) == ([], 1, 1)
     assert package["features"]["blocked"] is True
     assert package["decisions"] == []
     assert "task_has_open_discussions" in refusal and leaks(refusal) == [], refusal

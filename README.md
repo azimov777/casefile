@@ -199,7 +199,7 @@ with copy buttons, on its `/start` page.
 Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 
 **Tasks**
-- `get_task` — returns everything about one task in a single call: card, parent and children, links, computed features, latest summary, open questions, unresolved remarks, its discussions, case index and transition targets
+- `get_task` — returns everything about one task in a single call: card, parent, the number of other links, computed features, latest summary, its discussions, case index and transition targets; open questions, unresolved remarks, blockers and discussions come as a count and a short preview, with the method that lists them in full
 - `search_tasks` — searches tasks by a query-language string, by separate conditions, or by both
 - `create_task` — creates a task in `backlog` in an area of its project (`area_required` without one), optionally as a child of a parent task
 - `update_task` — changes the given fields of a task; fields left out stay as they are

@@ -1555,13 +1555,14 @@ async def test_a_question_is_open_until_it_is_answered(
     assert [item["name"] for item in participants["items"]] == ["owner"]
     assert asked["features"]["open_blocking_questions"] == 1
     # Вопрос не в деле задачи, а в её обсуждении (TRK-671): `questions` — прежние вопросы.
-    assert asked["questions"] == []
+    assert "questions" not in asked
     (discussion,) = asked["discussions"]
-    assert [item["no"] for item in discussion["open_questions"]] == [question["no"]]
+    assert discussion["open_questions"] == 1
+    assert [item["no"] for item in asked["state"]["questions"]] == [question["no"]]
     assert discussion["turn"] == "human"
     assert answered["features"]["open_questions"] == 0
     assert answered["features"]["open_blocking_questions"] == 0
-    assert answered["discussions"][0]["open_questions"] == []
+    assert answered["discussions"][0]["open_questions"] == 0
     assert answered["discussions"][0]["turn"] == "agent"
 
 
@@ -1636,7 +1637,8 @@ async def test_a_withdrawn_question_leaves_the_package_and_stays_in_the_case(
         == f"Answer to {address}#{stale['no']}: replaced by {address}#{fresh['no']}"
     )
     (discussion,) = package["discussions"]
-    assert [item["no"] for item in discussion["open_questions"]] == [fresh["no"]]
+    assert discussion["open_questions"] == 1
+    assert [item["no"] for item in package["state"]["questions"]] == [fresh["no"]]
     assert package["features"]["open_questions"] == 1
     assert package["features"]["open_blocking_questions"] == 1
     assert [(item["no"], item["type"]) for item in case["items"]] == [

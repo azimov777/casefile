@@ -928,9 +928,10 @@ class EntryRepository:
             if entry.discussion_id is not None
         }
 
-    async def discussion_entries_after_card(self, task_id: uuid.UUID) -> list[str]:
+    async def discussion_entries_after_card(self, task_id: uuid.UUID) -> list[tuple[str, str]]:
         """Итоги и записи человека в обсуждениях задачи после последней правки её разделов
-        — ссылками `TRK~7#5`, по адресу и номеру (решение `TRK#51`, п. 5).
+        — парами «ссылка `TRK~7#5` и заголовок записи», по адресу и номеру (решение
+        `TRK#51`, п. 5).
 
         Граница — `seq` последней записи `created` или `section_changed` дела задачи, как
         у `decisions_after_card` (`app/domain/state.py`): работу задают и обсуждения, и
@@ -948,7 +949,7 @@ class EntryRepository:
             .scalar_subquery()
         )
         statement = (
-            select(Project.key, Discussion.number, Entry.no)
+            select(Project.key, Discussion.number, Entry.no, Entry.title)
             .join(DiscussionTask, DiscussionTask.discussion_id == Entry.discussion_id)
             .join(Discussion, Discussion.id == Entry.discussion_id)
             .join(Project, Project.id == Discussion.project_id)
@@ -966,8 +967,8 @@ class EntryRepository:
             .order_by(Project.key, Discussion.number, Entry.no)
         )
         return [
-            format_discussion_entry_ref(format_discussion_address(key, number), no)
-            for key, number, no in await self._session.execute(statement)
+            (format_discussion_entry_ref(format_discussion_address(key, number), no), title)
+            for key, number, no, title in await self._session.execute(statement)
         ]
 
     async def open_discussion_questions_of_task(

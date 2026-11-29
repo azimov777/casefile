@@ -11,10 +11,11 @@ from mcp_types import CallToolResult, TextContent
 from pydantic import BaseModel, Field
 
 from app.domain.links import LinkKind
+from app.domain.state import TITLE_LIMIT, clip
 from app.mcp.arguments import TaskKeyArg
 from app.mcp.enums import DecisionStatusSchema, TaskStatusSchema
 from app.mcp.tools.case.views import EntryView, HeadingView, entry, heading
-from app.mcp.tools.tasks.state import TaskBriefCardView, TaskStateView, task_state
+from app.mcp.tools.tasks.state import PREVIEW, TaskBriefCardView, TaskStateView, task_state
 from app.mcp.tools.tasks.views import FeaturesView, TaskView, features, task
 from app.mcp.toolset import READ_ONLY, Toolset
 from app.services import tasks as tasks_service
@@ -94,8 +95,15 @@ def cited_decision(value: CitedDecision) -> CitedDecisionView:
 
 
 # Обсуждение в пакете: адрес, название, статус и чей ход строками — перечисление
-# встало бы в схему копией, а смысл значений сказан в описании `turn`. Записи — та же
-# `EntryView`, что у вопросов и сводки: её форма в `outputSchema` уже есть.
+# встало бы в схему копией, а смысл значений сказан в описании `turn`. Вопросы и итог —
+# числом и ссылкой с названием (TRK-866): тела читает `read_project_entries(key="TRK~N")`.
+class ConclusionRefView(BaseModel):
+    """Latest conclusion of a discussion by its number in that discussion's case."""
+
+    no: int
+    title: str
+
+
 class TaskDiscussionView(BaseModel):
     """Discussion the task is attached to."""
 
@@ -108,23 +116,30 @@ class TaskDiscussionView(BaseModel):
             "follows the latest conclusion; else `null`"
         )
     )
-    open_questions: list[EntryView]
-    conclusion: EntryView | None = Field(description="Latest conclusion")
+    open_questions: int = Field(description="Questions of this discussion without an answer")
+    conclusion: ConclusionRefView | None = Field(description="Latest conclusion")
 
 
 def task_discussion(value: TaskDiscussion) -> TaskDiscussionView:
-    """Обсуждение в пакете преемника — тот же набор полей, что `TaskDiscussionRead` в REST."""
-    address = value.discussion.address
+    """Обсуждение в пакете преемника: числа и ссылка на итог; тела записей — в деле обсуждения."""
     return TaskDiscussionView(
-        address=address,
-        title=value.discussion.title,
+        address=value.discussion.address,
+        title=clip(value.discussion.title, TITLE_LIMIT),
         status=value.discussion.status.value,
         turn=None if value.turn is None else value.turn.value,
-        open_questions=[entry(item, discussion=address) for item in value.open_questions],
+        open_questions=len(value.open_questions),
         conclusion=None
         if value.conclusion is None
-        else entry(value.conclusion, discussion=address),
+        else ConclusionRefView(
+            no=value.conclusion.no, title=clip(value.conclusion.title, TITLE_LIMIT)
+        ),
     )
+
+
+def discussions_preview(package: TaskPackage) -> list[TaskDiscussionView]:
+    """До K привязанных обсуждений: открытые первыми, в остальном порядок пакета."""
+    ordered = sorted(package.discussions, key=lambda item: item.discussion.status.value != "open")
+    return [task_discussion(item) for item in ordered[: PREVIEW.discussions]]
 
 
 # Пакет преемника: всё, что нужно агенту с чистым контекстом, одним вызовом.
@@ -148,13 +163,15 @@ class TaskPackageView(BaseModel):
     )
     features: FeaturesView
     summary: EntryView | None = None
-    questions: list[EntryView] = Field(default=None)  # type: ignore[assignment]
-    remarks: list[EntryView] = Field(default=None)  # type: ignore[assignment]
+    discussion_total: int = Field(
+        default=None,  # type: ignore[assignment]
+        description="How many discussions the task is attached to, `discussions` shows some",
+    )
     discussions: list[TaskDiscussionView] = Field(
         default=None,  # type: ignore[assignment]
         description=(
-            "Discussions the task is attached to, by address. Their answers, entries of "
-            "people and latest conclusions set the work together with the sections"
+            "Discussions the task is attached to, open ones first, up to a fixed number; "
+            "`discussion_total` counts them all"
         ),
     )
     transitions: list[TaskStatusSchema]
@@ -170,16 +187,15 @@ def task_package(package: TaskPackage) -> TaskPackageView:
     """
     key = package.task.key
     return TaskPackageView(
-        state=task_state(package.state),
+        state=task_state(package),
         task=task(package.task),
         parent=None if package.parent is None else link_other(package.parent),
         relations=relations(package),
         decisions=[cited_decision(item) for item in package.decisions],
         features=features(package.features),
         summary=None if package.summary is None else entry(package.summary, task_key=key),
-        questions=[entry(question, task_key=key) for question in package.questions],
-        remarks=[entry(remark, task_key=key) for remark in package.remarks],
-        discussions=[task_discussion(item) for item in package.discussions],
+        discussion_total=len(package.discussions),
+        discussions=discussions_preview(package),
         transitions=list(package.transitions),
         index=[heading(item) for item in package.index],
     )
@@ -196,7 +212,7 @@ def brief_package(package: TaskPackage) -> CallToolResult:
     """
     item = package.task
     data = {
-        "state": task_state(package.state),
+        "state": task_state(package),
         "task": TaskBriefCardView(
             key=item.key,
             title=item.title,
@@ -230,37 +246,36 @@ def register(tools: Toolset) -> None:
 
     @tools.tool(title="Get task", annotations=READ_ONLY)
     async def get_task(key: TaskKeyArg, brief: BriefArg = False) -> TaskPackageView:
-        """Returns everything about one task in a single call: `state` first, card, the
-        parent and the number of its other links, the project and area decisions it relies on,
-        computed features, latest summary, open questions of its case, unresolved remarks,
-        the discussions it is attached to, case index and transition targets.
+        """Returns one task in a single call: `state` first, card, `parent`, `relations`,
+        the project and area decisions it relies on, computed features, latest summary, the
+        discussions it is attached to, case index and transition targets. A list that can
+        grow comes as a count and a short preview with titles, newest first; the method
+        named below reads it whole. `brief=true` returns `state`, a short `task` header,
+        `parent`, `features` and `transitions` only.
 
         `state` is computed on read: last transition with its reason, parts of the latest
-        summary, entries after it, open questions of the case and of its discussions,
-        remarks, blockers, children by status, and the decisions, conclusions and entries
-        of people in its discussions filed after the sections were last edited.
-        `brief=true` returns `state`, a short `task` header, `parent`, `features` and
-        `transitions`; the sections that set the work come without it.
+        summary, entries after it, and the previews:
+        - open questions: count `features.open_questions`, preview `state.questions`;
+          all: `read_project_entries(key="TRK~7", types=["question"])`;
+        - remarks without a resolution: count `features.open_remarks`, preview
+          `state.remarks`; all: `read_entries(key, types=["remark"])`. A remark changes
+          nothing until `resolve` gives it an outcome;
+        - blockers: `blocker_total` and `blockers_hidden` (of a closed project),
+          preview `blockers`; with the children they are listed by `list_task_links`,
+          children by status are in `children`;
+        - after the sections were last edited: `decisions_after_card` and
+          `discussions_after_card` with `*_total`; all: `read_entries(key,
+          types=["decision"])` and `read_project_entries(key="TRK~7")`.
 
-        `parent` is the one parent by key, title and status, `null` for a top-level task.
-        `relations` counts the other links: `child_count`, `blocks`, `blocked_by` and
-        `relates`, named by this task's role. `list_task_links` lists them one line each;
-        the parent's goal, summary and decisions are in the parent's own `get_task`.
+        `discussion_total` counts the attached discussions and `discussions` shows open
+        ones first with `open_questions` (a count) and `conclusion` (`no`, `title`); all:
+        `list_discussions(task=key)`. `parent` is the one parent, `null` at the top;
+        `relations` counts the other links, named by this task's role.
 
-        The summary covers the case up to its own `no`; entries with a greater `no` are
-        returned by `read_entries` with `after_no`. The index carries titles only, and
-        entry bodies come from `read_entries`.
-
-        A remark in `remarks` changes nothing in the task: it does not block
-        `in_progress`, does not change the status and does not unlock the sections. It
-        stays in `remarks` and in `open_remarks` until `resolve` gives it an outcome.
-
-        `transitions` lists the targets of the transition table from the current status,
-        not moves checked in advance: sections, summary, verdicts, blockers, unanswered
-        questions, the `not_before` moment and children are checked by the `transition`
-        call itself. Whether `in_progress` is open shows in the `blocked`, `deferred` and
-        `open_blocking_questions` features; `deferred` stays true until the card's
-        `not_before` passes, refusing entry with `task_deferred`.
+        The summary covers the case up to its own `no`; later entries come from
+        `read_entries` with `after_no`. `transitions` lists the table's targets, not moves
+        checked in advance: `transition` checks them. `in_progress` is open when `blocked`,
+        `deferred` and `open_blocking_questions` say so.
         """
         async with runtime.call() as (session, actor):
             package = await tasks_service.read_task_package(session, key, actor=actor)

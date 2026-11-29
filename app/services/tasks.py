@@ -270,6 +270,10 @@ class TaskPackage:
     discussions: list[discussions_service.TaskDiscussion]
     transitions: tuple[TaskStatus, ...]
     index: list[EntryHeading]
+    #: Заголовки записей `state.discussions_after_card`, по одному на ссылку и в том же порядке
+    #: (TRK-866): блок хранит только ссылки, а названия нужны превью MCP. Закрытый проект назван
+    #: той же меткой, что и его ссылка.
+    discussions_after_card_titles: list[str]
 
 
 # --- Чтение ---------------------------------------------------------------------------
@@ -354,6 +358,9 @@ async def read_task_package(session: AsyncSession, key: str, *, actor: Actor) ->
     summary = await case_service.last_summary(session, task, actor=actor)
     questions = await case_service.open_questions(session, task, actor=actor)
     discussion_questions = await case_service.open_discussion_questions(session, task, actor=actor)
+    after_card = await case_service.discussion_entries_after_card(session, task, actor=actor)
+    closed_keys = await closed_refs.closed_keys(session, actor.project_access)
+    after_card_refs = closed_refs.mask_addresses([ref for ref, _ in after_card], closed_keys)
     remarks = await case_service.open_remarks(session, task, actor=actor)
     # Опись читается до признаков: `last_entry_at` считается из неё, и отдельного
     # запроса ради признака здесь по-прежнему нет ни одного.
@@ -379,10 +386,7 @@ async def read_task_package(session: AsyncSession, key: str, *, actor: Actor) ->
             links=links,
             hidden_blockers=hidden_blockers,
             children=hierarchy.children,
-            discussions_after_card=closed_refs.mask_addresses(
-                await case_service.discussion_entries_after_card(session, task, actor=actor),
-                await closed_refs.closed_keys(session, actor.project_access),
-            ),
+            discussions_after_card=after_card_refs,
             project_decisions_after_card=await decisions_service.project_decisions_after_card(
                 session, task, actor=actor
             ),
@@ -407,6 +411,10 @@ async def read_task_package(session: AsyncSession, key: str, *, actor: Actor) ->
         discussions=discussions,
         transitions=allowed_transitions(task.status),
         index=index,
+        discussions_after_card_titles=[
+            CLOSED_PROJECT_LABEL if shown == CLOSED_PROJECT_LABEL else title
+            for shown, (_, title) in zip(after_card_refs, after_card, strict=True)
+        ],
     )
 
 

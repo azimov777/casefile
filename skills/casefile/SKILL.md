@@ -47,12 +47,21 @@ Read before you act, because the case already holds choices you must not redo:
   a superseded one names its successor, and `search_tasks(decision=["TRK#15"])` lists
   the tasks done under it. They are not all that binds the work: read the knowledge of
   the project, as below;
-- the task's discussions come in `discussions` of `get_task`: address (`TRK~7`), title,
-  status, whose turn it is, the open questions and the latest conclusion. The latest
-  conclusion and the human's answers and notes set the work together with the sections
-  (`state` names the ones filed after the sections were last edited); read a discussion
-  in full with `read_project_entries(key="TRK~7")`; the discussions of a project, whose
-  turn it is — `list_discussions(project="TRK", status="open", turn="agent")`;
+- the task's discussions come in `discussions` of `get_task`, open ones first, a few at
+  most, with `discussion_total` counting them all: address (`TRK~7`), title, status, whose
+  turn it is, `open_questions` (a count) and the latest `conclusion` (`no` and `title`).
+  All of them: `list_discussions(task="TRK-42")`. The latest conclusion and the human's
+  answers and notes set the work together with the sections (`state` counts the ones filed
+  after the sections were last edited, `discussions_after_card_total`, and shows the
+  latest by `ref` and `title`); read a discussion in full with
+  `read_project_entries(key="TRK~7")`; the discussions of a project, whose turn it is —
+  `list_discussions(project="TRK", status="open", turn="agent")`;
+- open questions and remarks are counts in `features` (`open_questions`, `open_remarks`)
+  and the latest few, by number and title, in `state.questions` and `state.remarks`; a
+  question is read in its discussion (`read_project_entries(key="TRK~7", types=["question"])`),
+  the remarks with their bodies by `read_entries(key="TRK-42", types=["remark"])`; blockers
+  are `state.blocker_total` with a few by key and title in `state.blockers`, all of them by
+  `list_task_links(key="TRK-42")`;
 - a reference like `TRK-7#12` in the text is an entry — `read_entries(key="TRK-7", nos=[12])`;
   `TRK~7#3` is an entry of a discussion — `read_project_entries(key="TRK~7", nos=[3])`.
 
@@ -467,7 +476,8 @@ Before closing, check:
 
 - every check of the task was run **as written**, or you know why it cannot be, and you
   have its evidence: the command and what it showed;
-- every remark in `get_task` has an outcome through `resolve` — `close_task` does not
+- every open remark (`features.open_remarks`; `read_entries(key="TRK-42", types=["remark"])`
+  lists them) has an outcome through `resolve` — `close_task` does not
   check them for you, e.g. `resolve(key="TRK-42", remark_no=14, outcome="fixed", body="Renamed the column; test added.")`;
 - the knowledge is in the project or area, not only in the case: what the task decided
   or learned that others follow is written, entries it made wrong are replaced (a task

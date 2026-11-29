@@ -38,10 +38,12 @@ from app.db.session import get_session, transaction
 from app.domain.authors import ACTOR_LABEL_HEADER
 from app.domain.errors import AreaNotFoundError
 from app.domain.participants import ParticipantKind
+from app.domain.state import TITLE_LIMIT, clip
 from app.domain.tokens import TokenKind
 from app.main import create_app
 from app.mcp.runtime import Runtime, SessionFactory
 from app.mcp.server import create_server
+from app.mcp.tools.tasks.state import PREVIEW
 from app.services import areas as areas_service
 from app.services import case as case_service
 from app.services import participants as participants_service
@@ -279,12 +281,18 @@ async def call(session: ClientSession, tool: str, /, **arguments: Any) -> dict[s
     return result.structured_content
 
 
-def package_as_mcp(package: dict[str, Any]) -> dict[str, Any]:
-    """Пакет задачи REST в форме MCP (TRK-859): связи числом.
+def package_as_mcp(
+    package: dict[str, Any], *, discussion_entry_titles: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """Пакет задачи REST в форме MCP (TRK-859, TRK-866): связи и списки числом, превью до K.
 
-    REST отдаёт `parent` с целью, `children` и `links` списками (интерфейс читает их из
-    пакета); MCP — `parent` без цели и `relations` с числами по видам, а перечень связей
-    даёт `list_task_links`.
+    REST отдаёт `parent` с целью, `children` и `links` списками, открытые вопросы и замечания
+    целиком, обсуждения с телами и списки `state` (интерфейс читает их из пакета); MCP —
+    `parent` без цели и `relations` с числами по видам, а перечень связей даёт
+    `list_task_links`; вопросы и замечания идут счётчиками `features` и превью в `state`,
+    обсуждения — числом и превью без тел, списки `state` — числом и превью до K, новые первыми.
+    Названия записей обсуждений после правки карточки REST не несёт: их даёт
+    `discussion_entry_titles` (ссылка → название).
     """
     shaped = dict(package)
     children, links = shaped.pop("children"), shaped.pop("links")
@@ -298,6 +306,54 @@ def package_as_mcp(package: dict[str, Any]) -> dict[str, Any]:
             for kind in ("blocks", "blocked_by", "relates")
         },
     }
+    shaped.pop("questions"), shaped.pop("remarks")
+    discussions = sorted(shaped["discussions"], key=lambda item: item["status"] != "open")
+    shaped["discussion_total"] = len(discussions)
+    shaped["discussions"] = [
+        {
+            **{key: item[key] for key in ("address", "title", "status", "turn")},
+            "title": clip(item["title"], TITLE_LIMIT),
+            "open_questions": len(item["open_questions"]),
+            "conclusion": None
+            if item["conclusion"] is None
+            else {
+                "no": item["conclusion"]["no"],
+                "title": clip(item["conclusion"]["title"], TITLE_LIMIT),
+            },
+        }
+        for item in discussions[: PREVIEW.discussions]
+    ]
+    state = dict(shaped["state"])
+    titles = {heading["no"]: heading["title"] for heading in shaped["index"]}
+    state["questions"] = [
+        {key: item[key] for key in ("no", "blocking", "title", "discussion")}
+        for item in reversed(state["questions"])
+    ][: PREVIEW.questions]
+    state["remarks"] = [
+        {"no": item["no"], "title": item["title"]} for item in reversed(state["remarks"])
+    ][: PREVIEW.remarks]
+    blockers = [
+        link["other"]
+        for link in sorted(links, key=lambda link: link["created_at"], reverse=True)
+        if link["kind"] == "blocked_by" and link["other"]["status"] not in ("done", "cancelled")
+    ]
+    state["blocker_total"] = len(state["blockers"])
+    state["blockers_hidden"] = sum(1 for item in state["blockers"] if item == "[closed project]")
+    state["blockers"] = [
+        {"key": item["key"], "title": clip(item["title"], TITLE_LIMIT)} for item in blockers
+    ][: PREVIEW.blockers]
+    state.pop("children_unclosed")
+    state["decisions_after_card_total"] = len(state["decisions_after_card"])
+    state["decisions_after_card"] = [
+        {"no": no, "title": clip(titles.get(no, ""), TITLE_LIMIT)}
+        for no in reversed(state["decisions_after_card"])
+    ][: PREVIEW.decisions_after_card]
+    state["discussions_after_card_total"] = len(state["discussions_after_card"])
+    state["discussions_after_card"] = [
+        {"ref": ref, "title": clip((discussion_entry_titles or {}).get(ref, ""), TITLE_LIMIT)}
+        for ref in reversed(state["discussions_after_card"])
+    ][: PREVIEW.discussions_after_card]
+    shaped["state"] = state
     return shaped
 
 
