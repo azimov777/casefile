@@ -1918,6 +1918,10 @@ def _derive_title(entry_type: EntryType, payload: dict[str, Any], context: Entry
         if outcome is OUTCOME_WITH_REPLACEMENT:
             replacement = format_entry_ref(context.task_key, payload["replaced_by"])
             return f"{title}: replaced by {replacement}"
+        # Выбор лежит только в `payload.choice`, тело при выборе пустое: метка в
+        # заголовке показывает его в описи и ленте без чтения нагрузки.
+        if payload.get("choice"):
+            return f"{title}: {payload['choice']}"
         return title
     if entry_type is EntryType.VERDICT:
         return f"Verdict on check {payload['check_no']}: {payload['outcome']}"
