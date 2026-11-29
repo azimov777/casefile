@@ -4,12 +4,16 @@
 предложение: утверждает его владелец или TRK-803.
 """
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
+from app.db.pagination import MIN_PAGE_SIZE, InvalidPageSizeError
 from app.domain.tasks import MAX_TITLE_LENGTH
-from app.mcp.arguments import TaskKeyArg
+from app.mcp.arguments import CursorArg, TaskKeyArg
 from app.mcp.enums import LinkKindSchema, TaskStatusSchema
 from app.mcp.toolset import READ_ONLY, Toolset
+from app.mcp.views import PageView, page
 from app.services import tasks as tasks_service
 from app.services.links import TaskLink
 
@@ -31,10 +35,24 @@ class TaskLinkLineView(BaseModel):
     )
 
 
-class TaskLinksView(BaseModel):
-    """Every link of a task, in the order they were made."""
+#: Наибольшая страница (TRK-859), размер П1 по правилу TRK-857#15: граница ответа
+#: B = R + N × (L + e), W = 35 000 (при W = 38 000 N больше; берётся меньшее). Строка:
+#: ключ 36, вид `blocked_by`, название 255, статус `in_progress` и оболочка. Расчёт
+#: TRK-857#15 даёт L + e = 344 и N = 101; замер на коде ветки — 350 знаков на строку
+#: (страница из 101 строки 35 430, тест страницы), поэтому N = 99. Длина — в знаках
+#: компактного JSON `structuredContent`; экранирование и текстовый блок вариантов вопроса
+#: TRK~39#2 в расчёт не входят.
+MAX_LINKS_PAGE = 99
 
-    links: list[TaskLinkLineView]
+LinksLimitArg = Annotated[
+    int | None,
+    Field(
+        description=(
+            f"Page size, from {MIN_PAGE_SIZE} to {MAX_LINKS_PAGE}. Without a value, the "
+            "installation's default page size, but not above the maximum"
+        )
+    ),
+]
 
 
 def line(value: TaskLink) -> TaskLinkLineView:
@@ -52,16 +70,26 @@ def register(tools: Toolset) -> None:
     runtime = tools.runtime
 
     @tools.tool(title="List task links", annotations=READ_ONLY)
-    async def list_task_links(key: TaskKeyArg) -> TaskLinksView:
-        """Lists the links of one task, one line each: `key` and `title` of the task on the
-        other side, `kind` and `status`.
+    async def list_task_links(
+        key: TaskKeyArg, limit: LinksLimitArg = None, cursor: CursorArg = None
+    ) -> PageView[TaskLinkLineView]:
+        """Lists the links of one task, one page at a time, oldest link first: `key` and
+        `title` of the task on the other side, `kind` and `status`.
 
         `kind` is the role of the asked task: a task that blocks another sees `blocks`,
         the blocked one sees `blocked_by`; the children of a task are its lines with `parent`,
         its own parent is the line with `child`. `get_task` shows how many links there are
-        (`parent`, `relations`); the answer holds all of them and is never paged. Open a
-        linked task with `get_task`.
+        (`parent`, `relations`). Open a linked task with `get_task`.
         """
         async with runtime.call() as (session, actor):
-            links = await tasks_service.read_task_links(session, key, actor=actor)
-            return TaskLinksView(links=[line(item) for item in links])
+            size = await tools.page_limit(session, limit)
+            if not MIN_PAGE_SIZE <= size <= MAX_LINKS_PAGE:
+                if limit:
+                    raise InvalidPageSizeError(
+                        details={"limit": size, "min": MIN_PAGE_SIZE, "max": MAX_LINKS_PAGE}
+                    )
+                size = MAX_LINKS_PAGE
+            found = await tasks_service.read_task_links(
+                session, key, actor=actor, limit=size, cursor=cursor
+            )
+            return page((line(item) for item in found.items), next_cursor=found.next_cursor)

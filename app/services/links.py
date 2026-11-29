@@ -88,6 +88,8 @@ class TaskLink:
     other: Task
     author: Author
     created_at: datetime
+    #: Строка связи: вместе с `created_at` даёт позицию в порядке выдачи и курсор страниц.
+    id: uuid.UUID
 
 
 # --- Чтение -----------------------------------------------------------------------------
@@ -251,7 +253,13 @@ async def remove_link(
 def _seen_from(link: Link, task: Task) -> TaskLink:
     """Строка связи — в том виде, в каком её показывают в карточке этой задачи."""
     kind, other = link.seen_from(task.id)
-    return TaskLink(kind=kind, other=other, author=link.created_by, created_at=link.created_at)
+    return TaskLink(
+        kind=kind,
+        other=other,
+        author=link.created_by,
+        created_at=link.created_at,
+        id=link.id,
+    )
 
 
 def _canonical_pair(task: Task, other: Task, kind: LinkKind) -> tuple[Task, Task, LinkKind]:
