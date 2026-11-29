@@ -47,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.db.models.discussion import DiscussionTask
 from app.db.models.link import Link
 from app.db.models.project import Project
 from app.db.models.task import Task
@@ -350,6 +351,8 @@ def _body(term: SearchTerm) -> ColumnElement[bool]:
             # Значения — идентификаторы областей, разрешённые сценарием; отрицание и
             # `not in` захватывают задачи без области (`_scalar`, `IS DISTINCT FROM`).
             return _scalar(Task.area_id, term.operator, term.values)
+        case SearchValueKind.DISCUSSION_ADDRESS:
+            return _discussion(term.operator, term.values)
         case SearchValueKind.STATUS:
             return _scalar(Task.status, term.operator, term.values)
         case SearchValueKind.ASSIGNEE:
@@ -459,6 +462,19 @@ def _decision(operator: Operator, values: Sequence[Any]) -> ColumnElement[bool]:
     сравнение одно, без оглядки на регистр.
     """
     matching = or_(*(Task.decisions.contains([value]) for value in values))
+    return not_(matching) if operator in NEGATIVE_OPERATORS else matching
+
+
+def _discussion(operator: Operator, values: Sequence[Any]) -> ColumnElement[bool]:
+    """Задачи, привязанные сейчас к названным обсуждениям (TRK-869).
+
+    Значения — идентификаторы обсуждений, разрешённые сценарием. `IN` по подзапросу, а не
+    соединение: соединение размножило бы задачу по числу обсуждений. Отрицание — «не
+    привязана ни к одному из названных».
+    """
+    matching = Task.id.in_(
+        select(DiscussionTask.task_id).where(DiscussionTask.discussion_id.in_(values))
+    )
     return not_(matching) if operator in NEGATIVE_OPERATORS else matching
 
 
