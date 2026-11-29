@@ -2487,24 +2487,27 @@ async def test_get_task_counts_the_links_and_list_task_links_names_them(
     project: Project,
     task_secret: str,
 ) -> None:
-    """TRK-859: родитель, двое детей и три `relates` — числом в `get_task`, строками в методе.
+    """TRK-859: родитель, двое детей и три `relates`
+    — числом в `get_task`, строками в методе.
 
     В ответе `get_task` нет полей `children` и `links`; метод отдаёт ровно шесть строк с
     `key`, `kind` и `title`, а вид назван ролью спрошенной задачи.
     """
     middle = await make_task(
-        db_session, actor=task_actor, project=project, title="средняя", description="о"
+        db_session, actor=task_actor, project=project, title="средняя", description="описание"
     )
     others = [
         await make_task(
-            db_session, actor=task_actor, project=project, title=f"другая {n}", description="о"
+            db_session, actor=task_actor, project=project, title=f"др {n}", description="описание"
         )
         for n in range(6)
     ]
     parent, kids, related = others[0], others[1:3], others[3:]
     await links_service.add_link(db_session, parent, middle, actor=task_actor, kind=LinkKind.PARENT)
     for kid in kids:
-        await links_service.add_link(db_session, middle, kid, actor=task_actor, kind=LinkKind.PARENT)
+        await links_service.add_link(
+            db_session, middle, kid, actor=task_actor, kind=LinkKind.PARENT
+        )
     for item in related:
         await links_service.add_link(
             db_session, middle, item, actor=task_actor, kind=LinkKind.RELATES
@@ -2519,7 +2522,7 @@ async def test_get_task_counts_the_links_and_list_task_links_names_them(
         declared = {tool.name: tool.output_schema for tool in (await session.list_tools()).tools}
 
     assert not {"children", "links"} & set(package)
-    assert package["parent"] == {"key": parent_key, "title": "другая 0", "status": "backlog"}
+    assert package["parent"] == {"key": parent_key, "title": "др 0", "status": "backlog"}
     assert package["relations"] == {"child_count": 2, "blocks": 0, "blocked_by": 0, "relates": 3}
     jsonschema.validate(listed, declared["list_task_links"])
     assert len(listed["links"]) == 6
