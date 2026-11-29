@@ -23,7 +23,7 @@ from app.services import participants as participants_service
 from app.services import projects as projects_service
 from app.services import tasks as tasks_service
 from app.services.auth import TRACKER_ACTOR, Actor
-from conftest import Connect, call, make_task, refuse, without_empty_standing
+from conftest import Connect, call, make_task, package_as_mcp, refuse, without_empty_standing
 
 QUESTION = "Хранить ли дела отменённых задач вечно?"
 
@@ -218,7 +218,7 @@ async def test_get_task_carries_discussions_with_the_latest_conclusion(
     jsonschema.validate(package, declared["get_task"])
     response = await auth_client.get(f"/api/v1/tasks/{key}")
     assert response.status_code == 200, response.text
-    assert package == without_empty_standing(response.json()["data"])
+    assert package == package_as_mcp(without_empty_standing(response.json()["data"]))
 
 
 async def test_the_entries_after_the_card_count_from_the_last_section_edit(
