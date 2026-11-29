@@ -282,6 +282,17 @@ def test_an_answer_titles_itself_with_the_reference_to_the_question() -> None:
     assert draft.title == "Answer to TRK-1#7"
 
 
+def test_an_answer_with_a_choice_names_it_in_the_title() -> None:
+    """TRK-871: выбор лежит только в нагрузке, заголовок называет метку; без выбора — прежний."""
+    chosen = build_entry(
+        CONTEXT, type=EntryType.ANSWER, body="", payload={"question_no": 7, "choice": "A"}
+    )
+    plain = build_entry(CONTEXT, type=EntryType.ANSWER, body="Да", payload={"question_no": 7})
+
+    assert chosen.title == "Answer to TRK-1#7: A"
+    assert plain.title == "Answer to TRK-1#7"
+
+
 # --- Исход ответа: снятие и замена вопроса (TRK-552) ----------------------------------
 
 

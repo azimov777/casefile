@@ -533,6 +533,8 @@ async def test_ask_takes_options_and_answer_takes_choice(
     assert by_no[asked["no"]]["payload"]["options"] == OPTIONS
     assert by_no[answered["no"]]["payload"]["choice"] == "A"
     assert by_no[answered["no"]]["body"] == ""
+    # TRK-871: выбор назван в заголовке, его видно в описи без чтения нагрузки.
+    assert answered["title"] == f"Answer to {address}#{asked['no']}: A"
 
 
 async def test_options_and_choice_are_refused_when_malformed(
