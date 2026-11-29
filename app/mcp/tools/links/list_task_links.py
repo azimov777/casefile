@@ -37,11 +37,11 @@ class TaskLinkLineView(BaseModel):
 #: Наибольшая страница (TRK-859), размер П1 по правилу TRK-857#15: граница ответа
 #: B = R + N × (L + e), W = 35 000 (при W = 38 000 N больше; берётся меньшее). Строка:
 #: ключ 36, вид `blocked_by`, название 255, статус `in_progress` и оболочка. Расчёт
-#: TRK-857#15 даёт L + e = 344 и N = 101; замер на коде ветки — 350 знаков на строку
-#: (страница из 101 строки 35 430, тест страницы), поэтому N = 99. Длина — в знаках
+#: TRK-857#15 даёт L + e = 344 и N = 101; замер на коде ветки — около 358 знаков на строку
+#: с полем `this_task_is` (тест страницы), поэтому N = 97. Длина — в знаках
 #: компактного JSON `structuredContent`; экранирование и текстовый блок вариантов вопроса
 #: TRK~39#2 в расчёт не входят.
-MAX_LINKS_PAGE = 99  # то же число названо в описании инструмента
+MAX_LINKS_PAGE = 97  # то же число названо в описании инструмента
 
 
 def line(value: TaskLink) -> TaskLinkLineView:
@@ -63,13 +63,14 @@ def register(tools: Toolset) -> None:
         key: TaskKeyArg, limit: LimitArg = None, cursor: CursorArg = None
     ) -> PageView[TaskLinkLineView]:
         """Lists the links of one task, one page at a time, oldest link first: `key` and
-        `title` of the other task, `this_task_is` and `status`. `limit` is at most 99 here;
+        `title` of the other task, `this_task_is` and `status`. `limit` is at most 97 here;
         a larger one is refused with `invalid_page_size`.
 
         `this_task_is` is the role of the asked task, not of `key`: «this task blocks `key`»
         is `blocks`, «this task is blocked by `key`» is `blocked_by`; the children of the
-        asked task are its lines with `parent`, its own parent is the line with `child`. `get_task` shows how many links there are
-        (`parent`, `relations`). Open a linked task with `get_task`.
+        asked task are its lines with `parent`, its own parent is the line with `child`.
+        `get_task` shows how many links there are (`parent`, `relations`). Open a linked
+        task with `get_task`.
         """
         async with runtime.call() as (session, actor):
             size = await tools.page_limit(session, limit)
