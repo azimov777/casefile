@@ -73,6 +73,9 @@ def register(tools: Toolset) -> None:
         `superseded_by` on every read, numbers included; `superseded_by` is the direct
         successor's number. A decision with status `rejected` or `removed` was withdrawn by
         a human and has no successor (`superseded_by` is null); it is not in force.
+
+        The references of an entry come with the titles of their targets, as in
+        `read_entries`.
         """
         async with runtime.call() as (session, actor):
             if is_discussion_address(key):
@@ -91,9 +94,15 @@ def register(tools: Toolset) -> None:
                     cursor=cursor,
                 )
                 attached = await files_service.entry_attachments(session, found.items)
+                titles = await case_service.entry_ref_titles(session, found.items, actor=actor)
                 return page(
                     (
-                        entry(item, discussion=discussion.address, files=attached.get(item.id))
+                        entry(
+                            item,
+                            discussion=discussion.address,
+                            titles=titles,
+                            files=attached.get(item.id),
+                        )
                         for item in found.items
                     ),
                     next_cursor=found.next_cursor,
@@ -113,12 +122,14 @@ def register(tools: Toolset) -> None:
                 cursor=cursor,
             )
             attached = await files_service.entry_attachments(session, listed.items)
+            titles = await case_service.entry_ref_titles(session, listed.items, actor=actor)
             return page(
                 (
                     entry(
                         item,
                         area=owner.address,
                         standing=listed.standings.get(item.no),
+                        titles=titles,
                         files=attached.get(item.id),
                     )
                     if isinstance(owner, Area)
@@ -126,6 +137,7 @@ def register(tools: Toolset) -> None:
                         item,
                         project_key=owner.key,
                         standing=listed.standings.get(item.no),
+                        titles=titles,
                         files=attached.get(item.id),
                     )
                     for item in listed.items

@@ -71,7 +71,7 @@
 """
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
@@ -96,6 +96,7 @@ from app.db.repositories import (
     ProjectRepository,
     TaskRepository,
 )
+from app.db.repositories import ref_titles as ref_titles_repository
 from app.db.wakeup import journal_wakeup
 from app.domain.area_links import AreaLinkKind, see_also_phrase
 from app.domain.areas import is_area_address, parse_area_address
@@ -135,6 +136,7 @@ from app.domain.case import (
     is_blocking_question,
     mark_outdated_verdicts,
     open_warning,
+    parse_ref,
     superseded_numbers,
     warning_title,
 )
@@ -147,10 +149,10 @@ from app.domain.errors import (
     EntryNotFoundError,
     WarningNotOpenError,
 )
-from app.domain.fields import FieldProblems
+from app.domain.fields import FieldProblem, FieldProblems
 from app.domain.links import LinkKind, other_side_phrase
 from app.domain.participants import ParticipantKind
-from app.domain.project_access import UNRESTRICTED, ProjectAccess
+from app.domain.project_access import UNRESTRICTED, ProjectAccess, mask_closed_keys
 from app.domain.tasks import (
     FIRST_CHECK_NUMBER,
     CheckGap,
@@ -361,6 +363,49 @@ async def list_headings(
         for item, target in zip(headings, targets, strict=True)
     ]
     return HeadingPage(items=rows, next_cursor=page.next_cursor, total=page.total)
+
+
+async def ref_titles(session: AsyncSession, refs: Iterable[str], *, actor: Actor) -> dict[str, str]:
+    """Названия целей ссылок страницы записей: ссылка как записана → заголовок цели.
+
+    Одна выборка на вид цели для всей страницы (`ref_titles.titles_of`), а не на ссылку.
+    Названия нет у URL, у ссылки на то, чего нет, и у цели в закрытом агенту проекте
+    (TRK/mcp#78): закрытый проект не называется ни ключом, ни заголовком. Строка, которую
+    разобрать нельзя (старая запись с `refs: ["7"]`), остаётся без названия.
+    """
+    parsed: dict[str, TrackerRef] = {}
+    for ref in set(refs):
+        try:
+            found = parse_ref(ref)
+        except FieldProblem:
+            continue
+        if found is not None:
+            parsed[ref] = found
+    if not parsed:
+        return {}
+    keys = await closed_refs.closed_keys(session, actor.project_access)
+    named = {ref: found for ref, found in parsed.items() if mask_closed_keys(ref, keys) == ref}
+    titles = await ref_titles_repository.titles_of(session, set(named.values()), closed=keys)
+    return {
+        ref: mask_closed_keys(titles[found], keys)
+        for ref, found in named.items()
+        if found in titles
+    }
+
+
+async def entry_ref_titles(
+    session: AsyncSession,
+    entries: Iterable[Entry],
+    *,
+    actor: Actor,
+    lifts: Iterable[str] = (),
+) -> dict[str, str]:
+    """Названия целей ссылок страницы записей и подъёмов её черновиков: общий шаг всех
+    инструментов, что отдают `EntryView` (`read_entries`, `read_project_entries`,
+    `wait_journal`, `get_task`)."""
+    return await ref_titles(
+        session, [ref for item in entries for ref in item.refs] + list(lifts), actor=actor
+    )
 
 
 def _title_key(target: EntryTarget) -> tuple[TargetKind, str | None]:
