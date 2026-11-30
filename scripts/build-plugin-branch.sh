@@ -39,7 +39,7 @@ for path in (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".cursor
         sys.exit(f"версия плагина {version} ({path}) не равна версии выпуска {release}")
 PY
 
-for path in .claude-plugin/plugin.json .codex-plugin/plugin.json .cursor-plugin/plugin.json gemini-extension.json mcp.json skills/casefile/SKILL.md LICENSE README.md; do
+for path in .claude-plugin/plugin.json .codex-plugin/plugin.json .cursor-plugin/plugin.json gemini-extension.json mcp.json skills/casefile/SKILL.md skills/casefile-search/SKILL.md LICENSE README.md; do
   [ -f "$root/$path" ] || { echo "нет файла $path" >&2; exit 1; }
 done
 
