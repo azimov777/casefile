@@ -15,6 +15,11 @@ import json
 from datetime import UTC, datetime
 
 from app.domain.tasks import MAX_DECISIONS, MAX_TASK_KEY_LENGTH
+from app.mcp.tools.discussions.list_discussions import (
+    MAX_DISCUSSIONS_PAGE,
+    ConclusionRefView,
+    DiscussionRowView,
+)
 from app.mcp.tools.tasks.get_task import LinkOtherView, RelationsView, TaskPackageView
 from app.mcp.tools.tasks.list_task_decisions import (
     DecisionSuccessorView,
@@ -28,7 +33,7 @@ from app.mcp.tools.tasks.state import (
     TaskStateView,
 )
 from app.mcp.tools.tasks.views import FeaturesView, TaskAreaView, TaskProjectView, TaskView
-from app.mcp.views import AuthorView
+from app.mcp.views import AuthorView, page
 
 W = 35_000
 #: Пять шапок последних записей дела (TRK-807): 5 × 692 по TRK-857#14.
@@ -159,3 +164,24 @@ def test_list_task_decisions_with_twenty_full_decisions_needs_no_pages() -> None
     print(f"LIST_TASK_DECISIONS items={len(data['items'])} total={length}")
     assert len(data["items"]) == MAX_DECISIONS
     assert length <= W
+
+
+def test_a_full_page_of_list_discussions_stays_under_the_limit() -> None:
+    """Страница при наибольшем `limit` и названиях по 255 знаков, с итогом в каждой строке."""
+    row = DiscussionRowView(
+        address="P" * 16 + "~" + "9" * 6,
+        title=TITLE,
+        status="closed",
+        turn="human",
+        open_questions=BIG,
+        tasks=BIG,
+        closed_at=MOMENT,
+        conclusion=ConclusionRefView(no=BIG, title=TITLE),
+    )
+    answer = page([row] * MAX_DISCUSSIONS_PAGE, next_cursor="c" * 170)
+    length = _size(answer.model_dump(mode="json"))
+    extra = _size(
+        page([row] * (MAX_DISCUSSIONS_PAGE + 1), next_cursor="c" * 170).model_dump(mode="json")
+    )
+    print(f"LIST_DISCUSSIONS_PAGE rows={MAX_DISCUSSIONS_PAGE} total={length} next={extra}")
+    assert length <= W < extra

@@ -155,8 +155,9 @@ def register(tools: Toolset) -> None:
         Counts and the methods that list them:
         - open questions `features.open_questions` and remarks without a resolution
           `features.open_remarks`: `list_task_entries(key, open=true)`;
-        - discussions `discussion_count`: `list_discussions(task=key)`, a discussion's case
-          is `read_project_entries(key="TRK~7")`;
+        - discussions `discussion_count`: their conclusions set the work of the task with its
+          sections: `list_discussions(task=key)` names the latest `conclusion` of each, its
+          body is `read_project_entries(key="TRK~7", nos=[<no>])`;
         - links `relations` (`child_count`, `blocks`, `blocked_by`, `relates`) and the open
           blockers `state.blockers`, of them `state.hidden_blockers` in a closed project:
           `list_task_links(key)`; children by status are in `state.children`;
@@ -164,7 +165,7 @@ def register(tools: Toolset) -> None:
           `list_task_decisions(key)`;
         - entries filed after the sections were last edited `state.decisions_after_card`:
           `list_task_entries(key, types=["decision"], after_no=<no>)`, and
-          `state.discussions_after_card`: the cases of its discussions.
+          `state.discussions_after_card`, conclusions and answers of people among them.
 
         `state` is computed on read: last transition with its reason, parts of the latest
         summary, entries after it. `parent` is the one parent, `null` at the top.

@@ -194,7 +194,8 @@ async def test_get_task_counts_discussions_and_list_discussions_names_them(
         (discussion,) = (await call(session, "list_discussions", task=key))["items"]
         conclusions = await call(session, "read_project_entries", key=address, types=["conclusion"])
 
-    assert replied["turn"] == "agent"
+    assert replied["turn"] == "agent" and replied["conclusion"] is None
+    assert discussion["conclusion"] == {"no": concluded["no"], "title": concluded["title"]}
     assert concluded["title"] == f"Храним вечно ({address}#{answered['no']})"
     assert (discussion["address"], discussion["turn"], discussion["open_questions"]) == (
         address,
@@ -638,6 +639,7 @@ async def test_list_discussions_filters_by_status_turn_task_and_project(
         "open_questions": 1,
         "tasks": 1,
         "closed_at": None,
+        "conclusion": None,
     }
     (finished,) = closed["items"]
     assert (finished["turn"], finished["open_questions"]) == (None, 0)

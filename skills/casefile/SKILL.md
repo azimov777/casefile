@@ -56,8 +56,10 @@ Read before you act, because the case already holds choices you must not redo:
     `features.open_remarks`: `list_task_entries(key="TRK-42", open=true)` lists the rows, a
     question of a discussion is read in its case, the remark with its body by
     `read_entries(key="TRK-42", types=["remark"])`;
-  - the discussions: `discussion_count`; `list_discussions(task="TRK-42")` gives address
-    (`TRK~7`), title, status, whose turn it is and the unanswered questions. The latest
+  - the discussions: `discussion_count`; the conclusions of a task's discussions set its work
+    with the sections, so read `list_discussions(task="TRK-42")` (address `TRK~7`, title,
+    status, whose turn it is, unanswered questions and the latest `conclusion` with its `no`
+    and `title`), then the body: `read_project_entries(key="TRK~7", nos=[<no>])`. The latest
     conclusion and the human's answers and notes set the work together with the sections:
     `state.discussions_after_card` counts the ones filed after the sections were last
     edited, `state.decisions_after_card` the decisions of the case; read a discussion in
