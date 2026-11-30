@@ -49,9 +49,8 @@ def register(tools: Toolset) -> None:
         attaching, detaching and closing. Filters combine with
         `and`, as in `read_entries`. `attribute` gives one attribute's history:
         `attribute_created`, `attribute_changed`, `attribute_removed` entries with that
-        name; `text` finds a substring in titles and bodies. Titles come with
-        `get_project`: the case index, and for a project its decisions and findings in
-        force, which that index leaves out.
+        name; `text` finds a substring in titles and bodies. Only titles, without bodies,
+        come from `list_project_entries`.
 
         Decisions and findings of a project's or an area's case carry `status` and
         `superseded_by` on every read, numbers included; `superseded_by` is the direct
