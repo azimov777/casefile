@@ -201,6 +201,7 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 **Tasks**
 - `get_task` — returns one task in a single call: card, parent, computed features, latest summary, case index and transition targets; every list that can grow (links, decisions, discussions, open questions, remarks, blockers) comes as a number with the method that lists it
 - `get_task_brief` — returns where one task stands in a short answer: `state`, a card header, parent, features and transition targets; no sections and no lists
+- `get_task_case` — reads the case of one task as a run of entries under a short header, oldest first by pages; `last` takes the latest entries, `since` entries from a date
 - `search_tasks` — searches tasks by a query-language string, by separate conditions, or by both
 - `create_task` — creates a task in `backlog` in an area of its project (`area_required` without one), optionally as a child of a parent task
 - `update_task` — changes the given fields of a task; fields left out stay as they are

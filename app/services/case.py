@@ -86,7 +86,14 @@ from app.db.models.entry import Entry
 from app.db.models.participant import Participant
 from app.db.models.project import Project
 from app.db.models.task import Task
-from app.db.pagination import MIN_PAGE_SIZE, InvalidPageSizeError, Page, resolve_limit
+from app.db.pagination import (
+    MIN_PAGE_SIZE,
+    InvalidCursorError,
+    InvalidPageSizeError,
+    Page,
+    decode_sort_cursor,
+    resolve_limit,
+)
 from app.db.project_scope import require_open
 from app.db.repositories import (
     AreaRepository,
@@ -240,10 +247,15 @@ async def list_entries(
     nos: Sequence[int] | None = None,
     types: Sequence[EntryType] | None = None,
     after_no: int | None = None,
+    since: datetime | None = None,
+    newest: bool = False,
     limit: int | None = None,
     cursor: str | None = None,
 ) -> TaskCasePage:
     """Записи задачи страницами в порядке `no`, с телами и нагрузкой.
+
+    `since` — записи, поданные не раньше момента; `newest` — страницы с конца дела, внутри
+    страницы по возрастанию `no` (`get_task_case`).
 
     Фильтры сужают выборку вместе: `types` без `after_no` даёт все сводки дела,
     `after_no` без `types` — всё, что случилось после названной записи. У черновиков
@@ -251,11 +263,34 @@ async def list_entries(
     на странице есть.
     """
     page = await EntryRepository(session).list_page(
-        task.id, nos=nos, types=types, after_no=after_no, limit=limit, cursor=cursor
+        task.id,
+        nos=nos,
+        types=types,
+        after_no=after_no,
+        since=since,
+        newest=newest,
+        limit=limit,
+        cursor=cursor,
     )
     lifts = await draft_lifts(session, task, page.items)
     await closed_refs.mask_entries(session, page.items, actor.project_access)
     return TaskCasePage(items=page.items, next_cursor=page.next_cursor, lifts=lifts)
+
+
+async def count_entries(session: AsyncSession, task: Task) -> int:
+    """Число записей дела задачи, всех типов: число для `get_task_case`."""
+    return await EntryRepository(session).count_for_task(task.id)
+
+
+def cursor_is_newest(cursor: str | None) -> bool:
+    """Курсор страницы с конца дела: он несёт два ключа, прямой — один."""
+    if cursor is None:
+        return False
+    try:
+        decode_sort_cursor(cursor, arity=2)
+    except InvalidCursorError:
+        return False
+    return True
 
 
 async def read_entry(session: AsyncSession, task: Task, no: int, *, actor: Actor) -> Entry:

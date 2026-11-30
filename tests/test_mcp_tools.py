@@ -75,6 +75,7 @@ from conftest import (
 TASK_TOOLS = {
     "get_task",
     "get_task_brief",
+    "get_task_case",
     "read_entries",
     "list_task_entries",
     "search_tasks",
@@ -234,6 +235,7 @@ TOOL_ANNOTATIONS: dict[str, tuple[bool, bool, bool]] = {
     # Читающие: ничего не меняют, повтор всегда безопасен.
     "get_task": (True, False, True),
     "get_task_brief": (True, False, True),
+    "get_task_case": (True, False, True),
     "search_tasks": (True, False, True),
     "get_project": (True, False, True),
     "list_attributes": (True, False, True),

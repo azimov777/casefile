@@ -15,6 +15,7 @@ from app.mcp.tools.tasks import (
     create_task,
     get_task,
     get_task_brief,
+    get_task_case,
     list_task_decisions,
     move_task,
     search_tasks,
@@ -27,6 +28,7 @@ from app.mcp.toolset import Toolset
 TOOLS: Sequence[ModuleType] = (
     get_task,
     get_task_brief,
+    get_task_case,
     list_task_decisions,
     search_tasks,
     create_task,

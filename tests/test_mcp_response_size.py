@@ -346,10 +346,12 @@ async def raw(world: World, tool: str, **arguments: Any) -> CallToolResult:
 def simple(name: str, **arguments: Any) -> None:
     """Случай из одного вызова с готовыми аргументами."""
 
-    async def run(world: World) -> CallToolResult:
-        return await raw(world, name, **arguments)
+    tool = name.removesuffix("_last")  # второй случай того же инструмента — с суффиксом `_last`
 
-    CASES[name] = Case(name, False, run)
+    async def run(world: World) -> CallToolResult:
+        return await raw(world, tool, **arguments)
+
+    CASES[name] = Case(tool, False, run)
 
 
 # Чтение: наибольшие допустимые аргументы.
@@ -359,6 +361,8 @@ simple("list_projects", include_archived=True, limit=200)
 simple("list_participants", limit=200)
 simple("search_tasks", project=["TRK"], fields=[], limit=200)
 simple("read_entries", key="TRK-1", limit=200)
+simple("get_task_case", key="TRK-1", limit=200)
+simple("get_task_case_last", key="TRK-1", last=200, since="2020-01-01T00:00:00Z")
 simple("read_project_entries", key="TRK", limit=200)
 simple("wait_journal", project="TRK", after=0, limit=200, timeout=0)
 simple("list_discussions", project="TRK", limit=MAX_DISCUSSIONS_PAGE)
