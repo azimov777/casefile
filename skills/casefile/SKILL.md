@@ -36,6 +36,12 @@ Read before you act, because the case already holds choices you must not redo:
 
 - the list of the whole case, a row per entry without bodies, by pages with the total —
   `list_task_entries(key="TRK-42")`; `open=true` keeps unresolved remarks and unanswered questions;
+- the case as a run of entries under a short header (the latest summary cut to its next step and
+  blockers) — `get_task_case(key="TRK-42")`, from the oldest entry to the newest, page by page
+  with `next_cursor`; the filter is a parameter, not a filter by type: `last=10` gives the
+  latest 10 entries, in reading order, and its `next_cursor` leads to older ones, `since="2026-11-30T00:00:00Z"`
+  keeps entries from that moment on (send `last` or `since` again with `next_cursor`);
+  by type or number — `read_entries`;
 - entries newer than the summary — `read_entries(key="TRK-42", after_no=<no of the summary>)`;
 - decisions and attempts, failed ones included — `read_entries(key="TRK-42", types=["decision", "attempt"])`;
 - a page of entries may hold fewer than `limit` of them, and only `next_cursor: null` ends the
