@@ -77,8 +77,7 @@ ProjectEntryRefsArg = Annotated[
 ProjectEntryTitleArg = Annotated[
     str,
     text_field(
-        "Entry title: its line in `list_project_entries`. It states what "
-        "happened, not how",
+        "Entry title: its line in `list_project_entries`. It states what happened, not how",
         limits.ENTRY_TITLE,
     ),
 ]

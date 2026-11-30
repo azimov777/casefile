@@ -64,12 +64,12 @@ class ProjectView(BaseModel):
     decision_count: int = Field(
         description=(
             "Number of decisions in force. They set the work: `list_project_entries` with "
-            "`types=[\"decision\"]` and `in_force=true` lists them"
+            '`types=["decision"]` and `in_force=true` lists them'
         )
     )
     finding_count: int = Field(
         description=(
-            "Number of findings in force; `list_project_entries` with `types=[\"finding\"]` "
+            'Number of findings in force; `list_project_entries` with `types=["finding"]` '
             "and `in_force=true` lists them"
         )
     )

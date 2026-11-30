@@ -135,9 +135,7 @@ async def test_list_see_also_walk_equals_get_project(
         too_big = await refuse(session, "list_see_also", key=SOURCE, limit=MAX_SEE_ALSO_PAGE + 1)
     assert total == len(rows) == 19
     assert source["see_also_count"] == len(rows)
-    assert [row["reason"] for row in rows] == [
-        f"Причина {number}" for number in range(1, 20)
-    ]
+    assert [row["reason"] for row in rows] == [f"Причина {number}" for number in range(1, 20)]
     assert empty == {"items": [], "next_cursor": None, "total": 0}
     assert "area_not_found" in project_key or "invalid_area_key" in project_key
     assert "invalid_page_size" in too_big

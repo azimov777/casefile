@@ -367,9 +367,7 @@ async def test_get_project_lists_knowledge_in_force_and_leaves_it_out_of_the_ind
             session, "add_project_entry", key="TRK", type="finding", title="B", supersedes=[a["no"]]
         )
         card = await call(session, "get_project", key="TRK")
-        rest = await call(
-            session, "list_project_entries", key="TRK", types=["created", "note"]
-        )
+        rest = await call(session, "list_project_entries", key="TRK", types=["created", "note"])
         findings = await call(
             session, "list_project_entries", key="TRK", types=["finding"], in_force=True
         )
@@ -381,9 +379,7 @@ async def test_get_project_lists_knowledge_in_force_and_leaves_it_out_of_the_ind
         (1, "created"),
         (note["no"], "note"),
     ]
-    assert [(line["ref"], line["title"]) for line in findings["items"]] == [
-        (f"TRK#{b['no']}", "B")
-    ]
+    assert [(line["ref"], line["title"]) for line in findings["items"]] == [(f"TRK#{b['no']}", "B")]
     assert [(line["ref"], line["title"]) for line in decisions["items"]] == [
         (f"TRK#{decision['no']}", "Решение")
     ]
