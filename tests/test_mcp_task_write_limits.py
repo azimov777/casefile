@@ -216,7 +216,7 @@ CASES: list[Case] = [
         "value",
         wl.ATTRIBUTE_VALUE,
         lambda text: {"key": "TRK", "name": "repo", "value": text},
-        look=("get_project", {"key": "TRK"}),
+        look=("list_attributes", {"key": "TRK"}),
     ),
     Case(
         "set_attribute",

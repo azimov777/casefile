@@ -472,6 +472,7 @@ async def test_mcp_archives_freezes_unlinks_and_restores(
         )
         card = await call(session, "get_task", key="TRK-1")
         project_card = await call(session, "get_project", key="TRK")
+        tail_entries = await call(session, "list_project_entries", key="TRK", types=["archived"])
         found = await call(session, "search_tasks", project=["TRK"], fields=["key"])
         unlinked = await call(session, "unlink", key="TRK-1", kind="blocks", other="OPS-1")
         restored = await call(session, "restore_project", key="TRK", reason="Снова")
@@ -487,10 +488,7 @@ async def test_mcp_archives_freezes_unlinks_and_restores(
     # Обзорная проверка 1 (TRK-167): архив виден в карточке задачи без `get_project`.
     assert card["task"]["project"]["archived_at"] == archived["archived_at"]
     assert project_card["archived_at"] == archived["archived_at"]
-    assert (project_card["index"][-1]["type"], project_card["index"][-1]["facts"]) == (
-        "archived",
-        {"type": "archived"},
-    )
+    assert [row["type"] for row in tail_entries["items"]] == ["archived"]
     assert [row["key"] for row in found["items"]] == ["TRK-1"]
     assert unlinked is not None
     assert restored["archived_at"] is None and restored["no"] == archived["no"] + 1

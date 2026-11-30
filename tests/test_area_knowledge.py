@@ -73,9 +73,8 @@ def test_a_malformed_area_decision_ref_is_not_a_decision_ref(raw: str) -> None:
 async def test_get_project_reads_an_area_with_its_knowledge_in_force_and_an_index_without_it(
     mcp_session: Connect, task_secret: str, project: Project
 ) -> None:
-    """Проверка 2: A заменена B, C действует. `get_project` по адресу области отдаёт C в
-    `decisions`, B в `findings`, A не отдаёт нигде, опись — без решений и заметок, но с
-    заметкой `note`; `index_omitted` считает все записи знания, заменённую тоже.
+    """Проверка 2: A заменена B, C действует. `get_project` по адресу области отдаёт числа
+    (по одному решению и находке, пять записей дела), а `list_project_entries` — B и C без A.
     `in_force=false` отдаёт только A, `in_force=true` — B и C, A по номеру — «заменена → B»."""
     async with mcp_session(task_secret) as session:
         await call(session, "create_project", key="TRK/mcp", title="MCP-сервер")
@@ -91,19 +90,25 @@ async def test_get_project_reads_an_area_with_its_knowledge_in_force_and_an_inde
         c = await call(session, "add_project_entry", key="TRK/mcp", type="decision", title="C")
         note = await call(session, "add_project_entry", key="TRK/mcp", type="note", title="Нота")
         card = await call(session, "get_project", key="TRK/mcp")
+        listed = await call(
+            session,
+            "list_project_entries",
+            key="TRK/mcp",
+            types=["decision", "finding"],
+            in_force=True,
+        )
         superseded = await call(session, "read_project_entries", key="TRK/mcp", in_force=False)
         in_force = await call(session, "read_project_entries", key="TRK/mcp", in_force=True)
         by_number = await call(session, "read_project_entries", key="TRK/mcp", nos=[a["no"]])
 
-    assert card["decisions"] == [{"ref": f"TRK/mcp#{c['no']}", "title": "C"}]
-    assert card["findings"] == [{"ref": f"TRK/mcp#{b['no']}", "title": "B"}]
-    assert f"TRK/mcp#{a['no']}" not in str(card)
-    assert [(line["no"], line["type"]) for line in card["index"]] == [
-        (1, "created"),
-        (note["no"], "note"),
+    assert [(item["ref"], item["title"]) for item in listed["items"]] == [
+        (f"TRK/mcp#{b['no']}", "B"),
+        (f"TRK/mcp#{c['no']}", "C"),
     ]
-    assert card["index_omitted"] == {"decision": 1, "finding": 2}
-    assert card["areas"] == []
+    assert (card["decision_count"], card["finding_count"]) == (1, 1)
+    assert card["entry_count"] == 5  # created, A, B, C, note
+    assert note["no"] == 5
+    assert (card["area_count"], card["see_also_count"]) == (0, 0)
     assert [_standing(item) for item in superseded["items"]] == [(a["no"], "superseded", b["no"])]
     assert [_standing(item) for item in in_force["items"]] == [
         (b["no"], "in_force", None),

@@ -204,11 +204,15 @@ async def test_a_draft_that_replaces_a_project_decision_is_lifted_with_supersede
             refs=[f"{key}#{second['no']}"],
         )
         card = await call(session, "get_task", key=key)
-        decisions = await call(session, "get_project", key="TRK")
+        decisions = await call(
+            session, "list_project_entries", key="TRK", types=["decision"], in_force=True
+        )
 
     assert counted == 2
     assert card["features"]["open_drafts"] == 0
-    assert decisions["decisions"] == [{"ref": f"TRK#{lift['no']}", "title": "Стало"}]
+    assert [(row["ref"], row["title"]) for row in decisions["items"]] == [
+        (f"TRK#{lift['no']}", "Стало")
+    ]
 
 
 async def test_a_lift_by_the_previous_key_stays_a_lift_after_a_move(

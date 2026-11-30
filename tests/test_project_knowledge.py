@@ -355,9 +355,8 @@ async def test_get_project_lists_knowledge_in_force_and_leaves_it_out_of_the_ind
     mcp_session: Connect, task_secret: str, project: Project
 ) -> None:
     """TRK-657, проверка 2: в проекте `note`, `decision`, заметка A и заметка B с
-    `supersedes=[A]`. Опись `get_project` несёт `note` и ни одного решения и заметки,
-    список заметок — B без A, список решений — действующее решение; `index_omitted`
-    считает все записи знания вне описи, заменённую тоже."""
+    `supersedes=[A]`. `get_project` называет числа действующих (1 и 1) и всех записей дела,
+    `list_project_entries` — действующую B без A и действующее решение."""
     async with mcp_session(task_secret) as session:
         note = await call(session, "add_project_entry", key="TRK", type="note", title="Нота")
         decision = await call(
@@ -368,15 +367,24 @@ async def test_get_project_lists_knowledge_in_force_and_leaves_it_out_of_the_ind
             session, "add_project_entry", key="TRK", type="finding", title="B", supersedes=[a["no"]]
         )
         card = await call(session, "get_project", key="TRK")
+        rest = await call(session, "list_project_entries", key="TRK", types=["created", "note"])
+        findings = await call(
+            session, "list_project_entries", key="TRK", types=["finding"], in_force=True
+        )
+        decisions = await call(
+            session, "list_project_entries", key="TRK", types=["decision"], in_force=True
+        )
 
-    assert [(line["no"], line["type"]) for line in card["index"]] == [
+    assert [(line["no"], line["type"]) for line in rest["items"]] == [
         (1, "created"),
         (note["no"], "note"),
     ]
-    assert not {"decision", "finding"} & {line["type"] for line in card["index"]}
-    assert card["findings"] == [{"ref": f"TRK#{b['no']}", "title": "B"}]
-    assert card["decisions"] == [{"ref": f"TRK#{decision['no']}", "title": "Решение"}]
-    assert card["index_omitted"] == {"decision": 1, "finding": 2}
+    assert [(line["ref"], line["title"]) for line in findings["items"]] == [(f"TRK#{b['no']}", "B")]
+    assert [(line["ref"], line["title"]) for line in decisions["items"]] == [
+        (f"TRK#{decision['no']}", "Решение")
+    ]
+    assert (card["decision_count"], card["finding_count"]) == (1, 1)
+    assert card["entry_count"] == 5  # created, note, decision, A, B
 
 
 async def _numbers(client: AsyncClient, path: str, **params: Any) -> list[int]:
