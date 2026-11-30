@@ -199,7 +199,7 @@ with copy buttons, on its `/start` page.
 Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 
 **Tasks**
-- `get_task` — returns everything about one task in a single call: card, parent, the number of other links, computed features, latest summary, its discussions, case index and transition targets; open questions, unresolved remarks, blockers and discussions come as a count and a short preview, with the method that lists them in full
+- `get_task` — returns one task in a single call: card, parent, computed features, latest summary, case index and transition targets; every list that can grow (links, decisions, discussions, open questions, remarks, blockers) comes as a number with the method that lists it
 - `search_tasks` — searches tasks by a query-language string, by separate conditions, or by both
 - `create_task` — creates a task in `backlog` in an area of its project (`area_required` without one), optionally as a child of a parent task
 - `update_task` — changes the given fields of a task; fields left out stay as they are
@@ -235,6 +235,7 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 **Links**
 - `link` — links two tasks and files `link_added` in both cases, or attaches a task to a discussion
 - `list_task_links` — lists the links of a task page by page, one line each: key, this_task_is (the asked task's role), title, status
+- `list_task_decisions` — lists the project and area decisions a task relies on, all in one answer: ref, title, status and the successor of a replaced one
 - `unlink` — removes a link and files `link_removed` in both cases, or detaches a task from a discussion
 
 **Projects & participants**

@@ -573,29 +573,31 @@ async def test_mcp_decisions_from_filing_to_history(
             decisions=[f"{key}#1"],
         )
         package = await call(session, "get_task", key=key)
+        listed = await call(session, "list_task_decisions", key=key)
         project_view = await call(session, "get_project", key="TRK")
         history = await call(session, "search_tasks", decision=[f"TRK#{old['no']}"])
 
     assert "decision_not_in_force" in again
     assert "task_entry" in rumour
     assert package["task"]["status"] == "done"
-    assert package["decisions"] == [
+    assert package["decision_count"] == 1
+    assert listed["items"] == [
         {
             "ref": f"TRK#{old['no']}",
             "title": "Сервис не строим",
             "status": "superseded",
-            "superseded_by": {
-                "ref": f"TRK#{new['no']}",
-                "title": "Сервис строим",
-                "status": "in_force",
-            },
+            "superseded_by": {"ref": f"TRK#{new['no']}", "title": "Сервис строим"},
         }
     ]
     assert project_view["decisions"] == [{"ref": f"TRK#{new['no']}", "title": "Сервис строим"}]
     assert [row["key"] for row in history["items"]] == [key]
 
     rest = await auth_client.get(f"/api/v1/tasks/{key}")
-    assert rest.json()["data"]["decisions"] == package["decisions"]
+    # REST отдаёт решения полным списком, у преемника — со статусом; MCP — `list_task_decisions`.
+    assert len(rest.json()["data"]["decisions"]) == package["decision_count"]
+    assert [item["ref"] for item in rest.json()["data"]["decisions"]] == [
+        item["ref"] for item in listed["items"]
+    ]
 
 
 # --- Решения проекта после правки разделов: `state.project_decisions_after_card` ---------

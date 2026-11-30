@@ -30,10 +30,10 @@ def register(tools: Toolset) -> None:
         `entry_fields_invalid` naming it.
 
         The latest conclusion outranks the earlier ones, like a task's latest summary,
-        and sets the work of the attached tasks together with their sections; `get_task`
-        names it by number and title. The turn then stays no one's until an answer or an
-        entry of a person.
-        A closed discussion refuses it with `discussion_closed`.
+        and sets the work of the attached tasks together with their sections;
+        `read_project_entries` with `types=["conclusion"]` reads it. The turn then stays no
+        one's until an answer or an entry of a person. A closed discussion refuses it with
+        `discussion_closed`.
         """
         async with runtime.call() as (session, actor):
             discussion = await discussions_service.get_discussion(session, key)

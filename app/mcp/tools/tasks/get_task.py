@@ -1,7 +1,9 @@
 """Инструмент `get_task`: пакет преемника — всё о задаче одним вызовом.
 
-Пакет совпадает с `GET /api/v1/tasks/{key}` поле в поле; связи — числом (`relations`), их
-список даёт `list_task_links`; опись дела — строками из `app/mcp/tools/case/views.py`.
+Скаляры пакета те же, что у `GET /api/v1/tasks/{key}`; списки, которые могут расти, идут
+числом, а перечисляют их отдельные методы (TRK-859, TRK-866): связи — `list_task_links`,
+решения задачи — `list_task_decisions`, обсуждения — `list_discussions`, открытые вопросы и
+замечания — `list_task_entries`. Опись дела — строками из `app/mcp/tools/case/views.py`.
 """
 
 from typing import Annotated
@@ -11,16 +13,13 @@ from mcp_types import CallToolResult, TextContent
 from pydantic import BaseModel, Field
 
 from app.domain.links import LinkKind
-from app.domain.state import TITLE_LIMIT, clip
 from app.mcp.arguments import TaskKeyArg
-from app.mcp.enums import DecisionStatusSchema, TaskStatusSchema
+from app.mcp.enums import TaskStatusSchema
 from app.mcp.tools.case.views import EntryView, HeadingView, entry, heading
-from app.mcp.tools.tasks.state import PREVIEW, TaskBriefCardView, TaskStateView, task_state
+from app.mcp.tools.tasks.state import TaskBriefCardView, TaskStateView, task_state
 from app.mcp.tools.tasks.views import FeaturesView, TaskView, features, task
 from app.mcp.toolset import READ_ONLY, Toolset
 from app.services import tasks as tasks_service
-from app.services.decisions import CitedDecision, DecisionRef
-from app.services.discussions import TaskDiscussion
 from app.services.links import TaskLink
 from app.services.tasks import TaskPackage
 
@@ -57,91 +56,6 @@ def relations(package: TaskPackage) -> RelationsView:
     )
 
 
-class DecisionRefView(BaseModel):
-    """Project or area decision named by its reference."""
-
-    ref: str = Field(
-        description="Address of the `decision` entry in its project's or area's case",
-        examples=["TRK#15"],
-    )
-    title: str
-    status: DecisionStatusSchema
-
-
-class CitedDecisionView(DecisionRefView):
-    """Project or area decision the task relies on, with its status computed on read."""
-
-    superseded_by: DecisionRefView | None = Field(
-        description=(
-            "The later decision that named this one in `supersedes`, with its own status; "
-            "`null` while this one is in force"
-        )
-    )
-
-
-def decision_ref(value: DecisionRef) -> DecisionRefView:
-    """Решение, названное ссылкой: адрес, заголовок и статус."""
-    return DecisionRefView(ref=value.ref, title=value.title, status=value.status)
-
-
-def cited_decision(value: CitedDecision) -> CitedDecisionView:
-    """Решение, на которое ссылается задача, и его преемник — тот же набор, что в REST."""
-    return CitedDecisionView(
-        ref=value.ref,
-        title=value.title,
-        status=value.status,
-        superseded_by=None if value.superseded_by is None else decision_ref(value.superseded_by),
-    )
-
-
-# Обсуждение в пакете: адрес, название, статус и чей ход строками — перечисление
-# встало бы в схему копией, а смысл значений сказан в описании `turn`. Вопросы и итог —
-# числом и ссылкой с названием (TRK-866): тела читает `read_project_entries(key="TRK~N")`.
-class ConclusionRefView(BaseModel):
-    """Latest conclusion of a discussion by its number in that discussion's case."""
-
-    no: int
-    title: str
-
-
-class TaskDiscussionView(BaseModel):
-    """Discussion the task is attached to."""
-
-    address: str
-    title: str
-    status: str = Field(description="`open` or `closed`")
-    turn: str | None = Field(
-        description=(
-            "`human`: a question has no answer; `agent`: an answer or a person's entry "
-            "follows the latest conclusion; else `null`"
-        )
-    )
-    open_questions: int = Field(description="Questions of this discussion without an answer")
-    conclusion: ConclusionRefView | None = Field(description="Latest conclusion")
-
-
-def task_discussion(value: TaskDiscussion) -> TaskDiscussionView:
-    """Обсуждение в пакете преемника: числа и ссылка на итог; тела записей — в деле обсуждения."""
-    return TaskDiscussionView(
-        address=value.discussion.address,
-        title=clip(value.discussion.title, TITLE_LIMIT),
-        status=value.discussion.status.value,
-        turn=None if value.turn is None else value.turn.value,
-        open_questions=len(value.open_questions),
-        conclusion=None
-        if value.conclusion is None
-        else ConclusionRefView(
-            no=value.conclusion.no, title=clip(value.conclusion.title, TITLE_LIMIT)
-        ),
-    )
-
-
-def discussions_preview(package: TaskPackage) -> list[TaskDiscussionView]:
-    """До K привязанных обсуждений: открытые первыми, в остальном порядок пакета."""
-    ordered = sorted(package.discussions, key=lambda item: item.discussion.status.value != "open")
-    return [task_discussion(item) for item in ordered[: PREVIEW.discussions]]
-
-
 # Пакет преемника: всё, что нужно агенту с чистым контекстом, одним вызовом.
 class TaskPackageView(BaseModel):
     """Task package, `state` first; `brief=true` leaves out all but the fields it names."""
@@ -153,26 +67,15 @@ class TaskPackageView(BaseModel):
     parent: LinkOtherView | None
     #: Поля ниже в кратком ответе отсутствуют (`brief=true`), поэтому в схеме не обязательны.
     relations: RelationsView = Field(default=None)  # type: ignore[assignment]
-    decisions: list[CitedDecisionView] = Field(
+    decision_count: int = Field(
         default=None,  # type: ignore[assignment]
-        description=(
-            "Project and area decisions the task relies on, in the order of its `decisions` "
-            "field. The other decisions in force of a project or area are listed by "
-            "`get_project`"
-        ),
+        description="How many project and area decisions the task relies on",
     )
     features: FeaturesView
     summary: EntryView | None = None
-    discussion_total: int = Field(
+    discussion_count: int = Field(
         default=None,  # type: ignore[assignment]
-        description="How many discussions the task is attached to, `discussions` shows some",
-    )
-    discussions: list[TaskDiscussionView] = Field(
-        default=None,  # type: ignore[assignment]
-        description=(
-            "Discussions the task is attached to, open ones first, up to a fixed number; "
-            "`discussion_total` counts them all"
-        ),
+        description="How many discussions the task is attached to",
     )
     transitions: list[TaskStatusSchema]
     index: list[HeadingView] = Field(default=None)  # type: ignore[assignment]
@@ -181,9 +84,8 @@ class TaskPackageView(BaseModel):
 def task_package(package: TaskPackage) -> TaskPackageView:
     """Пакет преемника: всё, что нужно агенту с чистым контекстом, одним вызовом.
 
-    Совпадает с `GET /api/v1/tasks/{key}` поле в поле, и это проверяется тестом. Не
-    ради красоты: агент и человек обязаны видеть одну и ту же задачу, иначе разбор
-    «почему агент решил иначе, чем показывал интерфейс» упирается в два разных ответа.
+    Скаляры совпадают с `GET /api/v1/tasks/{key}`, а списки свёрнуты в числа, и тест сверки
+    `package_as_mcp` сворачивает REST так же.
     """
     key = package.task.key
     return TaskPackageView(
@@ -191,11 +93,10 @@ def task_package(package: TaskPackage) -> TaskPackageView:
         task=task(package.task),
         parent=None if package.parent is None else link_other(package.parent),
         relations=relations(package),
-        decisions=[cited_decision(item) for item in package.decisions],
+        decision_count=len(package.decisions),
         features=features(package.features),
         summary=None if package.summary is None else entry(package.summary, task_key=key),
-        discussion_total=len(package.discussions),
-        discussions=discussions_preview(package),
+        discussion_count=len(package.discussions),
         transitions=list(package.transitions),
         index=[heading(item) for item in package.index],
     )
@@ -246,33 +147,29 @@ def register(tools: Toolset) -> None:
 
     @tools.tool(title="Get task", annotations=READ_ONLY)
     async def get_task(key: TaskKeyArg, brief: BriefArg = False) -> TaskPackageView:
-        """Returns one task in a single call: `state` first, card, `parent`, `relations`,
-        the project and area decisions it relies on, computed features, latest summary, the
-        discussions it is attached to, case index and transition targets. A list that can
-        grow comes as a count and a short preview with titles, newest first; the method
-        named below reads it whole. `brief=true` returns `state`, a short `task` header,
-        `parent`, `features` and `transitions` only.
+        """Returns one task in a single call: `state` first, card, `parent`, computed features,
+        latest summary, case index and transition targets. Every list that can grow comes as a
+        number, and the method that lists it is named below. `brief=true` returns `state`, a
+        short `task` header, `parent`, `features` and `transitions` only.
+
+        Counts and the methods that list them:
+        - open questions `features.open_questions` and remarks without a resolution
+          `features.open_remarks`: `list_task_entries(key, open=true)`;
+        - discussions `discussion_count`: `list_discussions(task=key)`, a discussion's case
+          is `read_project_entries(key="TRK~7")`;
+        - links `relations` (`child_count`, `blocks`, `blocked_by`, `relates`) and the open
+          blockers `state.blockers`, of them `state.hidden_blockers` in a closed project:
+          `list_task_links(key)`; children by status are in `state.children`;
+        - project and area decisions the task relies on `decision_count`:
+          `list_task_decisions(key)`;
+        - entries filed after the sections were last edited `state.decisions_after_card`:
+          `list_task_entries(key, types=["decision"], after_no=<no>)`, and
+          `state.discussions_after_card`: the cases of its discussions.
 
         `state` is computed on read: last transition with its reason, parts of the latest
-        summary, entries after it, and the previews:
-        - open questions: count `features.open_questions`, preview `state.questions`;
-          all: `read_project_entries(key="TRK~7", types=["question"])`;
-        - remarks without a resolution: count `features.open_remarks`, preview
-          `state.remarks`; all: `read_entries(key, types=["remark"])`. A remark changes
-          nothing until `resolve` gives it an outcome;
-        - blockers: `blocker_total` and `blockers_hidden` (of a closed project),
-          preview `blockers`; with the children they are listed by `list_task_links`,
-          children by status are in `children`;
-        - after the sections were last edited: `decisions_after_card` and
-          `discussions_after_card` with `*_total`; all: `read_entries(key,
-          types=["decision"])` and `read_project_entries(key="TRK~7")`.
+        summary, entries after it. `parent` is the one parent, `null` at the top.
 
-        `discussion_total` counts the attached discussions and `discussions` shows open
-        ones first with `open_questions` (a count) and `conclusion` (`no`, `title`); all:
-        `list_discussions(task=key)`. `parent` is the one parent, `null` at the top;
-        `relations` counts the other links, named by this task's role.
-
-        The summary covers the case up to its own `no`; later entries come from
+        The summary covers the case up to its own `no`: later entries come from
         `read_entries` with `after_no`. `transitions` lists the table's targets, not moves
         checked in advance: `transition` checks them. `in_progress` is open when `blocked`,
         `deferred` and `open_blocking_questions` say so.

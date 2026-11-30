@@ -166,7 +166,7 @@ async def test_a_task_cites_an_area_decision_and_search_finds_it_by_that_referen
         )
         found = await call(session, "search_tasks", decision=[ref], fields=["key"])
         by_query = await call(session, "search_tasks", query=f"decision: {ref}", fields=["key"])
-        before = await call(session, "get_task", key=key)
+        before = await call(session, "list_task_decisions", key=key)
         d = await call(
             session,
             "add_project_entry",
@@ -175,25 +175,21 @@ async def test_a_task_cites_an_area_decision_and_search_finds_it_by_that_referen
             title="D",
             supersedes=[c["no"]],
         )
-        after = await call(session, "get_task", key=key)
+        after = await call(session, "list_task_decisions", key=key)
         history = await call(session, "search_tasks", decision=[ref], fields=["key"])
 
     assert updated["key"] == key
     assert [item["key"] for item in found["items"]] == [key]
     assert [item["key"] for item in by_query["items"]] == [key]
-    assert before["decisions"] == [
+    assert before["items"] == [
         {"ref": ref, "title": "C", "status": "in_force", "superseded_by": None}
     ]
-    assert after["decisions"] == [
+    assert after["items"] == [
         {
             "ref": ref,
             "title": "C",
             "status": "superseded",
-            "superseded_by": {
-                "ref": f"TRK/mcp#{d['no']}",
-                "title": "D",
-                "status": "in_force",
-            },
+            "superseded_by": {"ref": f"TRK/mcp#{d['no']}", "title": "D"},
         }
     ]
     assert [item["key"] for item in history["items"]] == [key]

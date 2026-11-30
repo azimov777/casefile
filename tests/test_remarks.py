@@ -159,7 +159,7 @@ async def test_the_package_carries_every_open_remark_in_mcp_too(
     task_secret: str,
     task: Task,
 ) -> None:
-    """Обзорная проверка 1 в MCP: замечание видно счётчиком и превью с названием (TRK-866)."""
+    """Обзорная проверка 1 в MCP: замечание видно счётчиком, а читает его `list_task_entries`."""
     # Ключ снимается до сессии: инструмент коммитит, объект задачи после этого просрочен,
     # и обращение к его полю ушло бы в базу мимо сессии теста.
     key = task.key
@@ -177,12 +177,11 @@ async def test_the_package_carries_every_open_remark_in_mcp_too(
             next_step="дальше",
         )
         package = await call(session, "get_task", key=key)
+        listed = await call(session, "list_task_entries", key=key, open=True)
 
-    # Замечание в MCP — счётчик и превью без тела; тело читает `read_entries`.
+    # Замечание в MCP — счётчик (TRK-866); строку читает `list_task_entries`, тело — `read_entries`.
     assert "remarks" not in package
-    assert [(item["no"], item["title"]) for item in package["state"]["remarks"]] == [
-        (filed["no"], "Вышло не то")
-    ]
+    assert [(row["no"], row["title"]) for row in listed["items"]] == [(filed["no"], "Вышло не то")]
     assert package["features"]["open_remarks"] == 1
 
 
@@ -706,5 +705,4 @@ async def test_resolve_refuses_a_continuation_with_a_wrong_outcome_in_mcp(
         "outcome": "declined",
         "task": None,
     }
-    assert package["state"]["remarks"] == []
     assert package["features"]["open_remarks"] == 0

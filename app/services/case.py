@@ -452,9 +452,9 @@ async def open_blocking_question_refs(session: AsyncSession, task: Task) -> list
 
 async def discussion_entries_after_card(
     session: AsyncSession, task: Task, *, actor: Actor
-) -> list[tuple[str, str]]:
+) -> list[str]:
     """Итоги и записи человека в обсуждениях задачи после последней правки её разделов —
-    парами «ссылка `TRK~7#5` и заголовок», для блока `state` (решение `TRK#51`, п. 5)."""
+    ссылками `TRK~7#5`, для блока `state` (решение `TRK#51`, п. 5)."""
     return await EntryRepository(session).discussion_entries_after_card(task.id)
 
 

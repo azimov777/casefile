@@ -183,23 +183,17 @@ async def test_state_reflects_the_wait_the_answer_and_the_open_question(
     # лежит в деле обсуждения (TRK-671), и строкой после сводки его здесь нет.
     assert state["recent_total"] == 1
     assert state["recent"][-1].endswith(": Свежая находка")
-    # Вопрос — в обсуждении задачи (TRK-671): номер в его деле и адрес обсуждения.
-    assert state["questions"] == [
-        {
-            "no": asked["no"],
-            "blocking": True,
-            "title": "Брать вариант 3?",
-            "discussion": asked["discussion"],
-        }
-    ]
+    # Вопрос — в обсуждении задачи (TRK-671): в MCP только число (TRK-866).
+    assert "questions" not in state
+    assert package["features"]["open_questions"] == 1
     assert state["children"] == {}
     assert "children_unclosed" not in state
-    assert (state["blockers"], state["blocker_total"], state["blockers_hidden"]) == ([], 0, 0)
+    assert (state["blockers"], state["hidden_blockers"]) == (0, 0)
 
     response = await auth_client.get(f"/api/v1/tasks/{key}")
     assert response.status_code == 200, response.text
     assert next(iter(response.json()["data"])) == "state"
-    # REST отдаёт вопросы целиком, с адресатами (интерфейсу они нужны); MCP — превью без них.
+    # REST отдаёт вопросы целиком, с адресатами (интерфейсу они нужны); MCP — число.
     assert [item["no"] for item in response.json()["data"]["state"]["questions"]] == [asked["no"]]
     assert response.json()["data"]["state"]["questions"][0]["to"] == ["owner"]
 
@@ -232,11 +226,10 @@ async def test_state_names_blockers_children_and_the_closing_unmeasured(
         package = await call(session, "get_task", key=key)
 
     state = package["state"]
-    assert state["blockers"] == [{"key": blocker["key"], "title": "Блокер"}]
-    assert (state["blocker_total"], state["blockers_hidden"]) == (1, 0)
+    assert (state["blockers"], state["hidden_blockers"]) == (1, 0)
     assert state["children"] == {"backlog": 1}
     assert "children_unclosed" not in state
-    assert child["key"]  # дети названы числом по статусам; список с названиями — list_task_links
+    assert child["key"] and blocker["key"]  # названия — `list_task_links`
 
 
 async def test_brief_has_only_the_header_state_features_and_transitions(
@@ -269,7 +262,7 @@ async def test_brief_has_only_the_header_state_features_and_transitions(
     }
     assert brief["task"]["key"] == key
     assert brief["state"] == full["state"]
-    # Состояние в MCP — числа и превью (TRK-866), в REST — списки целиком.
+    # Состояние в MCP — числа (TRK-866), в REST — списки целиком.
     assert brief["features"] == full["features"]
     assert brief["transitions"] == full["transitions"]
     for dropped in (
@@ -285,7 +278,7 @@ async def test_brief_has_only_the_header_state_features_and_transitions(
         assert dropped not in brief
     for section in ("goal", "context", "constraints", "output", "checks", "project"):
         assert section not in brief["task"]
-    assert {"task", "parent", "relations", "decisions", "features", "summary"} <= set(full)
+    assert {"task", "parent", "relations", "decision_count", "features", "summary"} <= set(full)
     assert not {"children", "links"} & set(full)
     assert {"goal", "checks", "project", "description"} <= set(full["task"])
 

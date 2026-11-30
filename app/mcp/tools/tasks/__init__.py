@@ -14,6 +14,7 @@ from app.mcp.tools.tasks import (
     close_task,
     create_task,
     get_task,
+    list_task_decisions,
     move_task,
     search_tasks,
     transition,
@@ -24,6 +25,7 @@ from app.mcp.toolset import Toolset
 #: Инструменты группы: модуль на инструмент, в порядке `tools/list`.
 TOOLS: Sequence[ModuleType] = (
     get_task,
+    list_task_decisions,
     search_tasks,
     create_task,
     update_task,

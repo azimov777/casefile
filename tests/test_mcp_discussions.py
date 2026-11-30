@@ -17,7 +17,6 @@ from app.db.models.task import Task
 from app.domain.case import EntryType
 from app.domain.errors import QuestionNotATaskEntryError
 from app.domain.participants import ParticipantKind
-from app.mcp.tools.tasks.state import PREVIEW
 from app.services import case as case_service
 from app.services import discussions as discussions_service
 from app.services import participants as participants_service
@@ -55,6 +54,7 @@ async def test_ask_about_a_task_opens_a_discussion_and_attaches_the_task(
         discussion_case = await call(session, "read_project_entries", key=address)
         task_case = await call(session, "read_entries", key=key)
         package = await call(session, "get_task", key=key)
+        listed = await call(session, "list_discussions", task=key)
 
     assert "blocking" not in declared["ask"].input_schema["properties"]
     assert (address, asked["no"], asked["task_key"], asked["title"]) == (
@@ -84,24 +84,19 @@ async def test_ask_about_a_task_opens_a_discussion_and_attaches_the_task(
     assert "question" not in {item["type"] for item in task_case["items"]}
     assert task_case["items"][-1]["title"] == f"Attached to discussion {address}"
 
-    (discussion,) = package["discussions"]
-    assert {key: discussion[key] for key in ("address", "title", "status", "turn")} == {
-        "address": address,
-        "title": QUESTION,
-        "status": "open",
-        "turn": "human",
-    }
-    assert discussion["open_questions"] == 2
-    assert discussion["conclusion"] is None
-    assert package["discussion_total"] == 1
-    assert "questions" not in package
+    # `get_task` числом (TRK-866), обсуждения читает `list_discussions(task=…)`.
+    (discussion,) = listed["items"]
+    assert (discussion["address"], discussion["title"], discussion["status"]) == (
+        address,
+        QUESTION,
+        "open",
+    )
+    assert (discussion["turn"], discussion["open_questions"]) == ("human", 2)
+    assert package["discussion_count"] == 1
+    assert not {"questions", "discussions"} & set(package)
+    assert "questions" not in package["state"]
     assert package["features"]["open_questions"] == 2
     assert package["features"]["open_blocking_questions"] == 2
-    # Превью — до K новых первыми; полный список читает `read_project_entries(key=address)`.
-    assert [(item["no"], item["discussion"]) for item in package["state"]["questions"]] == [
-        (4, address),
-        (2, address),
-    ]
 
 
 async def test_ask_takes_no_blocking_and_repeats_by_its_key(
@@ -126,7 +121,7 @@ async def test_ask_takes_no_blocking_and_repeats_by_its_key(
     assert "blocking" in extra
     assert first == second
     assert first["attached_task"] == key
-    assert [item["address"] for item in package["discussions"]] == [first["discussion"]]
+    assert package["discussion_count"] == 1
 
 
 async def test_a_question_in_a_task_case_is_refused_on_every_path(
@@ -168,16 +163,16 @@ async def test_a_question_in_a_task_case_is_refused_on_every_path(
     assert "question" not in {item["type"] for item in listed["items"]}
 
 
-async def test_get_task_carries_discussions_with_the_latest_conclusion(
+async def test_get_task_counts_discussions_and_list_discussions_names_them(
     mcp_session: Connect,
     auth_client: AsyncClient,
     task_secret: str,
     open_task: Task,
 ) -> None:
-    """Обзорная проверка 1: пакет несёт обсуждения задачи — адрес, название, статус, чей
-    ход, число открытых вопросов и номер с названием последнего итога; `state` называет итоги
-    и записи человека после последней правки разделов числом и превью (TRK-866); REST
-    отдаёт полные списки, и MCP сходится с ним после свёртки в число и превью."""
+    """Обзорная проверка 1: пакет называет число обсуждений задачи и записей после правки
+    разделов (TRK-866), а адрес, название, статус и чей ход читает `list_discussions`;
+    итог читает `read_project_entries`; REST отдаёт полные списки, и MCP сходится с ним
+    после свёртки в числа."""
     key = open_task.key
     async with mcp_session(task_secret) as session:
         declared = {tool.name: tool.output_schema for tool in (await session.list_tools()).tools}
@@ -186,7 +181,7 @@ async def test_get_task_carries_discussions_with_the_latest_conclusion(
         answered = await call(
             session, "answer", key=address, question_no=asked["no"], body="Храним вечно"
         )
-        replied = await call(session, "get_task", key=key)
+        (replied,) = (await call(session, "list_discussions", task=key))["items"]
         concluded = await call(
             session,
             "add_conclusion",
@@ -196,34 +191,25 @@ async def test_get_task_carries_discussions_with_the_latest_conclusion(
             open="ничего",
         )
         package = await call(session, "get_task", key=key)
+        (discussion,) = (await call(session, "list_discussions", task=key))["items"]
+        conclusions = await call(session, "read_project_entries", key=address, types=["conclusion"])
 
-    assert replied["discussions"][0]["turn"] == "agent"
+    assert replied["turn"] == "agent"
     assert concluded["title"] == f"Храним вечно ({address}#{answered['no']})"
-    (discussion,) = package["discussions"]
-    assert discussion["turn"] is None
-    assert discussion["open_questions"] == 0
-    # Итог — номер и название; тело и нагрузку читает `read_project_entries(key=address)`.
-    assert discussion["conclusion"] == {
-        "no": concluded["no"],
-        "title": f"Храним вечно ({address}#{answered['no']})",
-    }
+    assert (discussion["address"], discussion["turn"], discussion["open_questions"]) == (
+        address,
+        None,
+        0,
+    )
+    assert [item["no"] for item in conclusions["items"]] == [concluded["no"]]
     # Вопрос и ответ подписаны человеком (токен владельца), итог — запись, задающая работу.
-    # Всего три записи, превью — до K новых первыми, с названием.
     state = package["state"]
-    assert state["discussions_after_card_total"] == 3
-    assert len(state["discussions_after_card"]) == PREVIEW.discussions_after_card
-    assert state["discussions_after_card"][0] == {
-        "ref": f"{address}#{concluded['no']}",
-        "title": concluded["title"],
-    }
+    assert package["discussion_count"] == 1
+    assert state["discussions_after_card"] == 3
     jsonschema.validate(package, declared["get_task"])
     response = await auth_client.get(f"/api/v1/tasks/{key}")
     assert response.status_code == 200, response.text
-    # REST не несёт названий записей обсуждений после правки карточки: их берём из ответа MCP.
-    titles = {item["ref"]: item["title"] for item in state["discussions_after_card"]}
-    assert package == package_as_mcp(
-        without_empty_standing(response.json()["data"]), discussion_entry_titles=titles
-    )
+    assert package == package_as_mcp(without_empty_standing(response.json()["data"]))
 
 
 async def test_the_entries_after_the_card_count_from_the_last_section_edit(
@@ -250,13 +236,10 @@ async def test_the_entries_after_the_card_count_from_the_last_section_edit(
     async with mcp_session(task_secret) as session:
         after = await call(session, "get_task", key=key, brief=True)
 
-    assert [item["ref"] for item in before["state"]["discussions_after_card"]] == [
-        f"{address}#{asked['no']}"
-    ]
-    assert edited["state"]["discussions_after_card"] == []
-    assert [item["ref"] for item in after["state"]["discussions_after_card"]] == [
-        f"{address}#{noted.json()['data']['no']}"
-    ]
+    assert noted.json()["data"]["no"] > asked["no"]
+    assert before["state"]["discussions_after_card"] == 1
+    assert edited["state"]["discussions_after_card"] == 0
+    assert after["state"]["discussions_after_card"] == 1
 
 
 async def test_link_attaches_and_unlink_detaches_a_task(
@@ -299,7 +282,7 @@ async def test_link_attaches_and_unlink_detaches_a_task(
     assert "invalid_discussion_address" in wrong_other
     assert "invalid_task_key" in wrong_kind
     assert "discussion_task_not_found" in missing
-    assert released["discussions"] == []
+    assert released["discussion_count"] == 0
     assert released["features"]["open_blocking_questions"] == 0
 
 
@@ -369,9 +352,7 @@ async def test_close_discussion_closes_with_a_conclusion_and_frees_the_task(
     assert "task_has_open_discussions" in held
     assert closed == {"discussion": address, "status": "closed", "entries": [5, 6]}
     assert "discussion_closed" in frozen and "discussion_closed" in no_more
-    (discussion,) = package["discussions"]
-    assert (discussion["status"], discussion["turn"]) == ("closed", None)
-    assert discussion["conclusion"]["no"] in closed["entries"]
+    assert package["discussion_count"] == 1
     assert done["status"] == "done"
 
 
@@ -455,8 +436,7 @@ async def test_an_agent_files_an_answer_relayed_from_a_human(
     assert by_no[relayed["no"]]["payload"]["relayed_from"] == "owner"
     assert by_no[own["no"]]["payload"]["relayed_from"] is None
     assert by_no[relayed["no"]]["author"] == {"kind": "agent", "signature": "claude"}
-    (discussion,) = package["discussions"]
-    assert discussion["status"] == "open"
+    assert package["discussion_count"] == 1
 
 
 async def test_relayed_from_is_refused_for_the_four_wrong_cases(

@@ -100,7 +100,7 @@ def register(tools: Toolset) -> None:
         turn, number of unanswered questions, number of attached tasks and closing time.
         Filters combine. A discussion's case is read with `read_project_entries`; its
         attached tasks are read with `search_tasks(query="discussion: TRK~N")`, its latest
-        conclusion comes with `get_task`.
+        conclusion with `read_project_entries(key="TRK~N", types=["conclusion"])`.
         """
         async with runtime.call() as (session, actor):
             listed = await discussions_service.list_discussions(

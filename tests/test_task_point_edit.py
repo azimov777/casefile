@@ -241,10 +241,10 @@ async def test_decisions_add_adds_one_and_keeps_the_rest(
         changed = await call(
             session, "update_task", key=key, changes={"decisions_add": [f"trk#{second}"]}
         )
-        package = await call(session, "get_task", key=key)
+        package = await call(session, "list_task_decisions", key=key)
         entry = await call(session, "read_entries", key=key, nos=changed["entries"])
 
-    assert [item["ref"] for item in package["decisions"]] == [f"TRK#{first}", f"TRK#{second}"]
+    assert [item["ref"] for item in package["items"]] == [f"TRK#{first}", f"TRK#{second}"]
     assert entry["items"][0]["type"] == "field_changed"
     assert entry["items"][0]["payload"]["before"] == [f"TRK#{first}"]
     assert entry["items"][0]["payload"]["after"] == [f"TRK#{first}", f"TRK#{second}"]
@@ -298,9 +298,9 @@ async def test_decisions_remove_takes_off_one_reference(
         second = await _decision(session, "Второе решение")
         key = await _new_task(session, decisions=[f"TRK#{first}", f"TRK#{second}"])
         await call(session, "update_task", key=key, changes={"decisions_remove": [f"TRK#{first}"]})
-        package = await call(session, "get_task", key=key)
+        package = await call(session, "list_task_decisions", key=key)
 
-    assert [item["ref"] for item in package["decisions"]] == [f"TRK#{second}"]
+    assert [item["ref"] for item in package["items"]] == [f"TRK#{second}"]
 
 
 async def test_removing_a_reference_that_is_not_there_is_refused(
@@ -313,12 +313,12 @@ async def test_removing_a_reference_that_is_not_there_is_refused(
         failure = await refuse(
             session, "update_task", key=key, changes={"decisions_remove": ["TRK#999"]}
         )
-        package = await call(session, "get_task", key=key)
+        package = await call(session, "list_task_decisions", key=key)
 
     assert "task_fields_invalid" in failure, failure
     assert "not_in_field" in failure, failure
     assert "TRK#999" in failure, failure
-    assert [item["ref"] for item in package["decisions"]] == [f"TRK#{first}"]
+    assert [item["ref"] for item in package["items"]] == [f"TRK#{first}"]
 
 
 async def test_either_list_edit_together_with_the_whole_list_is_refused(
