@@ -242,7 +242,7 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 - `unlink` — removes a link and files `link_removed` in both cases, or detaches a task from a discussion
 
 **Projects & participants**
-- `get_project` — returns one project by its key, or an area by its address in the same shape: key, title, description, current attribute values, the decisions and findings in force and the index of the rest of its case
+- `get_project` — returns one project by its key, or an area by its address in the same shape: the card (key, title, description, archive time) and the number of its attributes, decisions and findings in force, areas, area links and case entries, no lists; each list has its own tool
 - `list_attributes` — lists the current attribute values of a project or an area page by page, with the number of all of them
 - `list_projects` — lists the installation's projects the agent may use: key, title and archive time; archived ones only when asked
 - `list_areas` — lists a project's areas page by page: address, title, description, the number of decisions and findings in force and archive time; archived ones only when asked
