@@ -45,18 +45,30 @@ Read before you act, because the case already holds choices you must not redo:
   `this_task_is` (the role of the task you asked about: `blocks` means it blocks `key`),
   `title`, `status` — so you pick by title which task to open; more lines come with the
   `next_cursor` of the page, sent back as `cursor`;
-- the decisions the task relies on come in `decisions` of `get_task` with their status;
-  a superseded one names its successor, and `search_tasks(decision=["TRK#15"])` lists
-  the tasks done under it. They are not all that binds the work: read the knowledge of
-  the project, as below;
-- the task's discussions come in `discussions` of `get_task`: address (`TRK~7`), title,
-  status, whose turn it is, the open questions and the latest conclusion. The latest
-  conclusion and the human's answers and notes set the work together with the sections
-  (`state` names the ones filed after the sections were last edited); read a discussion
-  in full with `read_project_entries(key="TRK~7")`; the discussions of a project, whose
-  turn it is — `list_discussions(project="TRK", status="open", turn="agent")`, a discussion
-  by a word of its title — `list_discussions(text="...")`; the tasks attached to one —
-  `search_tasks(query="discussion: TRK~7")`;
+- `get_task` gives every list that can grow as a number, and the number is not zero only
+  when the list is worth a second call:
+  - the decisions the task relies on: `decision_count`; `list_task_decisions(key="TRK-42")`
+    gives `ref`, `title`, `status` and, for a replaced one, `superseded_by` (the successor's
+    `ref` and `title`); `search_tasks(decision=["TRK#15"])` lists the tasks done under a
+    decision. They are not all that binds the work: read the knowledge of the project, as
+    below;
+  - open questions `features.open_questions` and remarks without a resolution
+    `features.open_remarks`: `list_task_entries(key="TRK-42", open=true)` lists the rows, a
+    question of a discussion is read in its case, the remark with its body by
+    `read_entries(key="TRK-42", types=["remark"])`;
+  - the discussions: `discussion_count`; the conclusions of a task's discussions set its work
+    with the sections, so read `list_discussions(task="TRK-42")` (address `TRK~7`, title,
+    status, whose turn it is, unanswered questions and the latest `conclusion` with its `no`
+    and `title`), then the body: `read_project_entries(key="TRK~7", nos=[<no>])`. The latest
+    conclusion and the human's answers and notes set the work together with the sections:
+    `state.discussions_after_card` counts the ones filed after the sections were last
+    edited, `state.decisions_after_card` the decisions of the case; read a discussion in
+    full with `read_project_entries(key="TRK~7")`; the discussions of a project, whose turn
+    it is — `list_discussions(project="TRK", status="open", turn="agent")`, a discussion by
+    a word of its title — `list_discussions(text="...")`; the tasks attached to one —
+    `search_tasks(query="discussion: TRK~7")`;
+  - blockers: `state.blockers` counts the open ones, `state.hidden_blockers` those of a
+    project you cannot open; `list_task_links(key="TRK-42")` names them;
 - a reference like `TRK-7#12` in the text is an entry — `read_entries(key="TRK-7", nos=[12])`;
   `TRK~7#3` is an entry of a discussion — `read_project_entries(key="TRK~7", nos=[3])`.
 
@@ -473,7 +485,8 @@ Before closing, check:
 
 - every check of the task was run **as written**, or you know why it cannot be, and you
   have its evidence: the command and what it showed;
-- every remark in `get_task` has an outcome through `resolve` — `close_task` does not
+- every open remark (`features.open_remarks`; `read_entries(key="TRK-42", types=["remark"])`
+  lists them) has an outcome through `resolve` — `close_task` does not
   check them for you, e.g. `resolve(key="TRK-42", remark_no=14, outcome="fixed", body="Renamed the column; test added.")`;
 - the knowledge is in the project or area, not only in the case: what the task decided
   or learned that others follow is written, entries it made wrong are replaced (a task

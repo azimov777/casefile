@@ -94,6 +94,7 @@ TASK_TOOLS = {
     "link",
     "unlink",
     "list_task_links",
+    "list_task_decisions",
     "get_project",
     "list_projects",
     "list_participants",
@@ -265,6 +266,7 @@ TOOL_ANNOTATIONS: dict[str, tuple[bool, bool, bool]] = {
     "link": (False, False, False),
     "unlink": (False, False, False),
     "list_task_links": (True, False, True),
+    "list_task_decisions": (True, False, True),
     "transition": (False, False, False),
     "close_task": (False, False, False),
     # Архив и восстановление: повтор без ключа отвечает `project_archived` или
@@ -1557,14 +1559,10 @@ async def test_a_question_is_open_until_it_is_answered(
     assert [item["name"] for item in participants["items"]] == ["owner"]
     assert asked["features"]["open_blocking_questions"] == 1
     # Вопрос не в деле задачи, а в её обсуждении (TRK-671): `questions` — прежние вопросы.
-    assert asked["questions"] == []
-    (discussion,) = asked["discussions"]
-    assert [item["no"] for item in discussion["open_questions"]] == [question["no"]]
-    assert discussion["turn"] == "human"
+    assert "questions" not in asked and "discussions" not in asked
+    assert asked["discussion_count"] == 1
     assert answered["features"]["open_questions"] == 0
     assert answered["features"]["open_blocking_questions"] == 0
-    assert answered["discussions"][0]["open_questions"] == []
-    assert answered["discussions"][0]["turn"] == "agent"
 
 
 async def test_answer_declares_the_outcome_and_the_replacing_question(
@@ -1637,8 +1635,7 @@ async def test_a_withdrawn_question_leaves_the_package_and_stays_in_the_case(
         replaced["title"]
         == f"Answer to {address}#{stale['no']}: replaced by {address}#{fresh['no']}"
     )
-    (discussion,) = package["discussions"]
-    assert [item["no"] for item in discussion["open_questions"]] == [fresh["no"]]
+    assert package["discussion_count"] == 1
     assert package["features"]["open_questions"] == 1
     assert package["features"]["open_blocking_questions"] == 1
     assert [(item["no"], item["type"]) for item in case["items"]] == [

@@ -154,7 +154,7 @@ async def test_a_draft_names_the_lifting_entry_with_its_title(
 async def test_the_other_readers_of_an_entry_name_the_targets_too(
     mcp_session: Connect, task_secret: str, open_task: Task
 ) -> None:
-    """`read_project_entries`, `wait_journal` и `get_task` отдают ссылки тем же видом."""
+    """`read_project_entries` (и дело обсуждения) и `wait_journal` отдают ссылки тем же видом."""
     key = open_task.key
     async with mcp_session(task_secret) as session:
         target = await call(session, "add_entry", key=key, type="finding", title="Цель ссылки")
@@ -182,15 +182,16 @@ async def test_the_other_readers_of_an_entry_name_the_targets_too(
             session, "ask", key=key, addressees=["owner"], title="Вопрос", refs=[address]
         )
         package = await call(session, "get_task", key=key)
+        question = await call(
+            session, "read_project_entries", key=asked["discussion"], types=["question"]
+        )
 
     expected = {"ref": address, "title": "Цель ссылки"}
     assert project_case["items"][-1]["refs"] == [expected]
     assert asked["no"] >= 1
-    assert all(
-        ref == expected
-        for item in package["discussions"][0]["open_questions"]
-        for ref in item["refs"]
-    )
+    # Вопросы обсуждений в `get_task` числом (TRK-866): их ссылки читает дело обсуждения.
+    assert "discussions" not in package
+    assert [item["refs"] for item in question["items"]] == [[expected]]
     assert [item["no"] for item in journal["items"]] == [target["no"]]
 
 

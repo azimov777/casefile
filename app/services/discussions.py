@@ -201,6 +201,13 @@ async def task_discussions(
     ]
 
 
+async def last_conclusions(
+    session: AsyncSession, discussions: Sequence[Discussion]
+) -> dict[uuid.UUID, Entry]:
+    """Последний итог каждого из обсуждений одним запросом: для строк `list_discussions`."""
+    return await EntryRepository(session).last_conclusions([item.id for item in discussions])
+
+
 async def count_waiting_on_humans(
     session: AsyncSession, *, access: ProjectAccess = UNRESTRICTED
 ) -> int:

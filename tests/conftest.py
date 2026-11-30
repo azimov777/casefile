@@ -280,11 +280,14 @@ async def call(session: ClientSession, tool: str, /, **arguments: Any) -> dict[s
 
 
 def package_as_mcp(package: dict[str, Any]) -> dict[str, Any]:
-    """Пакет задачи REST в форме MCP (TRK-859): связи числом.
+    """Пакет задачи REST в форме MCP (TRK-859, TRK-866): списки свёрнуты в числа.
 
-    REST отдаёт `parent` с целью, `children` и `links` списками (интерфейс читает их из
-    пакета); MCP — `parent` без цели и `relations` с числами по видам, а перечень связей
-    даёт `list_task_links`.
+    REST отдаёт интерфейсу списки целиком: `parent` с целью, `children` и `links`, открытые
+    вопросы и замечания, решения, обсуждения с телами и списки `state`. MCP отдаёт `parent`
+    без цели и числа: `relations`, `decision_count`, `discussion_count`, `state.blockers`,
+    `state.hidden_blockers`, `state.decisions_after_card`, `state.discussions_after_card`;
+    открытые вопросы и замечания — счётчики `features`. Списки читают `list_task_links`,
+    `list_task_decisions`, `list_discussions` и `list_task_entries`.
     """
     shaped = dict(package)
     children, links = shaped.pop("children"), shaped.pop("links")
@@ -298,6 +301,17 @@ def package_as_mcp(package: dict[str, Any]) -> dict[str, Any]:
             for kind in ("blocks", "blocked_by", "relates")
         },
     }
+    for name in ("questions", "remarks"):
+        shaped.pop(name)
+    shaped["decision_count"] = len(shaped.pop("decisions"))
+    shaped["discussion_count"] = len(shaped.pop("discussions"))
+    state = dict(shaped["state"])
+    for name in ("questions", "remarks", "children_unclosed"):
+        state.pop(name)
+    state["hidden_blockers"] = sum(1 for item in state["blockers"] if item == "[closed project]")
+    for name in ("blockers", "decisions_after_card", "discussions_after_card"):
+        state[name] = len(state[name])
+    shaped["state"] = state
     return shaped
 
 
