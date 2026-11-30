@@ -188,7 +188,7 @@ def test_get_task_stays_under_the_limit_with_every_field_at_its_limit() -> None:
 
 
 @pytest.mark.xfail(
-    reason="ждёт TRK-807: `summary` целиком при пределах H и пятидесяти ссылках с названиями "
+    reason="ждёт TRK-807: сводка целиком при пределах H и пятидесяти ссылках с названием "
     "выводит ответ за 35 000 знаков",
     strict=True,
 )
