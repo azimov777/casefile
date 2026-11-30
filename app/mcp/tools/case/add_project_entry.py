@@ -6,11 +6,18 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from app.domain.case import MAX_ENTRY_TITLE_LENGTH, EntryType
+from app.domain import write_limits as limits
+from app.domain.case import EntryType
 from app.domain.discussions import is_discussion_address
-from app.mcp.arguments import CaseAddressArg, IdempotencyKeyArg
+from app.mcp.arguments import CaseAddressArg, IdempotencyKeyArg, text_field
 from app.mcp.idempotency import Once
-from app.mcp.tools.case.arguments import ENTRY_REFS_DESCRIPTION, EntryBodyArg, EntryFilesArg
+from app.mcp.tools.case.arguments import (
+    ENTRY_REFS_DESCRIPTION,
+    REFS_SCHEMA_EXTRA,
+    EntryBodyArg,
+    EntryFilesArg,
+    RefItem,
+)
 from app.mcp.tools.case.views import AppendedProjectEntryView, appended_project_entry
 from app.mcp.toolset import FILING, Toolset
 from app.services import areas as areas_service
@@ -53,8 +60,9 @@ SupersedesArg = Annotated[
 ]
 
 ProjectEntryRefsArg = Annotated[
-    list[str] | None,
+    list[RefItem] | None,
     Field(
+        json_schema_extra=REFS_SCHEMA_EXTRA,
         description=(
             f"{ENTRY_REFS_DESCRIPTION}. A reference to a task's draft — a decision or "
             "finding filed with `draft_for` naming this project or area — lifts the draft, "
@@ -68,11 +76,10 @@ ProjectEntryRefsArg = Annotated[
 
 ProjectEntryTitleArg = Annotated[
     str,
-    Field(
-        description=(
-            "Entry title: its line in the case index of `get_project`. It states what "
-            f"happened, not how; up to {MAX_ENTRY_TITLE_LENGTH} characters"
-        )
+    text_field(
+        "Entry title: its line in the case index of `get_project`. It states what "
+        "happened, not how",
+        limits.ENTRY_TITLE,
     ),
 ]
 
@@ -109,9 +116,14 @@ def register(tools: Toolset) -> None:
         An empty title, or a reference to a missing entry, task or project, returns
         `entry_fields_invalid` naming the offending fields.
         """
+        check = limits.WriteLimits()
+        check.text("title", title, limits.ENTRY_TITLE)
+        check.text("body", body, limits.ENTRY_BODY)
+        check.references(refs)
         async with runtime.call() as (session, actor):
             if is_discussion_address(key):
                 discussion = await discussions_service.get_discussion(session, key)
+                marks = check.finish(key=discussion.address)
 
                 async def note() -> AppendedProjectEntryView:
                     entry = await case_service.add_discussion_entry(
@@ -125,7 +137,9 @@ def register(tools: Toolset) -> None:
                         files=files or (),
                         supersedes=supersedes,
                     )
-                    return appended_project_entry(entry, project_key=discussion.address)
+                    return appended_project_entry(
+                        entry, project_key=discussion.address, over_limit=marks
+                    )
 
                 return await Once.of(add_project_entry, session, actor, idempotency_key).run(
                     result=AppendedProjectEntryView,
@@ -141,6 +155,7 @@ def register(tools: Toolset) -> None:
                     build=note,
                 )
             owner = await areas_service.get_owner(session, key)
+            marks = check.finish(key=owner_name(owner))
 
             async def append() -> AppendedProjectEntryView:
                 entry = await case_service.append_project_entry(
@@ -154,7 +169,9 @@ def register(tools: Toolset) -> None:
                     files=files or (),
                     supersedes=supersedes,
                 )
-                return appended_project_entry(entry, project_key=owner_name(owner))
+                return appended_project_entry(
+                    entry, project_key=owner_name(owner), over_limit=marks
+                )
 
             return await Once.of(add_project_entry, session, actor, idempotency_key).run(
                 result=AppendedProjectEntryView,

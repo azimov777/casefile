@@ -1,7 +1,10 @@
 """Инструмент `close_discussion`: итог и закрытие обсуждения одной транзакцией."""
 
-from pydantic import BaseModel, Field
+from collections.abc import Iterable
 
+from pydantic import Field
+
+from app.domain import write_limits as limits
 from app.mcp.arguments import DiscussionAddressArg, IdempotencyKeyArg
 from app.mcp.idempotency import Once
 from app.mcp.tools.discussions.arguments import (
@@ -10,6 +13,7 @@ from app.mcp.tools.discussions.arguments import (
     ConclusionSupersededArg,
 )
 from app.mcp.toolset import FILING, Toolset
+from app.mcp.views import OverLimitMarked, over_limit_views
 from app.services import discussions as discussions_service
 from app.services.discussions import DiscussionClosure
 
@@ -18,7 +22,7 @@ from app.services.discussions import DiscussionClosure
 # записи, как у `close_task`: обе записи — итог и `closed` — подшивает трекер по
 # присланному, их адрес — адрес обсуждения и номер, а форма записи в схеме ответа стоила
 # бы ещё ≈ 100 токенов в каждом подключении (замер — дело TRK-671).
-class ClosedDiscussionView(BaseModel):
+class ClosedDiscussionView(OverLimitMarked):
     """Closed discussion: address, new status and the entries the call filed."""
 
     discussion: str
@@ -26,12 +30,15 @@ class ClosedDiscussionView(BaseModel):
     entries: list[int] = Field(description="Numbers of the conclusion and of `closed`")
 
 
-def closed_discussion(closure: DiscussionClosure) -> ClosedDiscussionView:
+def closed_discussion(
+    closure: DiscussionClosure, *, over_limit: Iterable[limits.OverLimit] = ()
+) -> ClosedDiscussionView:
     """Ответ закрытия: адрес, статус и номера записей — итог, затем `closed`."""
     return ClosedDiscussionView(
         discussion=closure.discussion.address,
         status=closure.discussion.status.value,
         entries=[item.no for item in closure.entries],
+        over_limit=over_limit_views(over_limit),
     )
 
 
@@ -61,6 +68,11 @@ def register(tools: Toolset) -> None:
         """
         async with runtime.call() as (session, actor):
             discussion = await discussions_service.get_discussion(session, key)
+            check = limits.WriteLimits()
+            check.text("decided", decided, limits.CONCLUSION_DECIDED)
+            check.text("superseded", superseded, limits.CONCLUSION_SUPERSEDED)
+            check.text("open", open, limits.CONCLUSION_OPEN)
+            marks = check.finish(key=discussion.address)
 
             async def close() -> ClosedDiscussionView:
                 closure = await discussions_service.close_discussion(
@@ -71,7 +83,7 @@ def register(tools: Toolset) -> None:
                     superseded=superseded,
                     open=open,
                 )
-                return closed_discussion(closure)
+                return closed_discussion(closure, over_limit=marks)
 
             return await Once.of(close_discussion, session, actor, idempotency_key).run(
                 result=ClosedDiscussionView,
