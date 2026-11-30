@@ -71,8 +71,7 @@ class EntryPageView(EntryView):
     refs_truncated: bool | None = Field(
         default=None,
         description=(
-            "Present and `true` only in the same case as `payload_truncated`: a long `ref` "
-            "was cut"
+            "Present and `true` only in the same case as `payload_truncated`: a long `ref` was cut"
         ),
     )
 

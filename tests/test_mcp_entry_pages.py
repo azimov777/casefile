@@ -113,7 +113,9 @@ async def test_read_entries_walks_every_entry_once(
     mcp_session: Connect,
     main_secret: str,
 ) -> None:
-    task = await make_task(db_session, actor=main_actor, project=project, title="Дело", description="Дело страниц")
+    task = await make_task(
+        db_session, actor=main_actor, project=project, title="Дело", description="Дело страниц"
+    )
     key = task.key
     for number in range(ENTRIES):
         await case_service.add_entry(
@@ -189,7 +191,9 @@ async def test_wait_journal_walks_every_entry_once(
     mcp_session: Connect,
     main_secret: str,
 ) -> None:
-    task = await make_task(db_session, actor=main_actor, project=project, title="Лента", description="Лента страниц")
+    task = await make_task(
+        db_session, actor=main_actor, project=project, title="Лента", description="Лента страниц"
+    )
     key = task.key
     for number in range(ENTRIES):
         await case_service.add_entry(
@@ -225,8 +229,11 @@ async def test_wait_journal_walks_every_entry_once(
         assert [item["title"] for item in ours] == [f"Запись {n}" for n in range(ENTRIES)]
         truncated = [item for item in ours if item.get("body_truncated")]
         assert truncated and all(item["body_length"] > ENTRY_BODY.hard for item in truncated)
-        assert all(item["body"] == body_of(int(item["title"].split()[1])) for item in ours
-                   if not item.get("body_truncated"))
+        assert all(
+            item["body"] == body_of(int(item["title"].split()[1]))
+            for item in ours
+            if not item.get("body_truncated")
+        )
         # Остаток читают по адресу записи в деле задачи.
         item = truncated[0]
         rest = await call_read(main_secret, mcp_session, key, item)
