@@ -255,3 +255,25 @@ EvidenceArg = Annotated[
         limits.VERDICT_EVIDENCE,
     ),
 ]
+
+InForceArg = Annotated[
+    bool | None,
+    Field(
+        description=(
+            "`true`: only the decisions and findings in force; `false`: only those out of "
+            "force: superseded, and decisions a human rejected or removed. Entries without a "
+            "status — other types and every entry of a discussion's case — match neither"
+        )
+    ),
+]
+
+# `min_length` здесь, вопреки правилу `app/mcp/arguments.py` «границы — домену»: пустая
+# подстрока входит в любой текст, и отбор молча стал бы «всё дело». Тот же порог у `text`
+# поиска задач в REST (`app/api/schemas/search.py`) и у `text` чтения дела в REST.
+EntryTextArg = Annotated[
+    str | None,
+    Field(
+        min_length=1,
+        description="Only entries whose title or body contains this substring, ignoring case",
+    ),
+]

@@ -135,6 +135,27 @@ class DecisionFact:
     area: str | None
 
 
+def _filter_conditions(
+    *,
+    nos: Sequence[int] | None,
+    types: Sequence[EntryType] | None,
+    attribute: str | None = None,
+    text: str | None = None,
+) -> list[ColumnElement[bool]]:
+    """Условия отбора записей дела: общие для страницы с телами и страницы описи."""
+    conditions: list[ColumnElement[bool]] = []
+    if nos is not None:
+        conditions.append(Entry.no.in_(list(nos)))
+    if types is not None:
+        conditions.append(Entry.type.in_(list(types)))
+    if attribute is not None:
+        conditions.append(Entry.type.in_(ATTRIBUTE_ENTRY_TYPES))
+        conditions.append(func.lower(Entry.payload["name"].astext) == attribute.lower())
+    if text is not None:
+        conditions.append(or_(ilike_contains(Entry.title, text), ilike_contains(Entry.body, text)))
+    return conditions
+
+
 class EntryRepository:
     """Доступ к таблице `entries`: добавить и прочитать."""
 
@@ -468,20 +489,9 @@ class EntryRepository:
         `(area_id, no)`, и подстрока проверяется только на его записях (замер на 646
         заметках — `decision` в деле TRK-657).
         """
-        if nos is not None:
-            statement = statement.where(Entry.no.in_(list(nos)))
-        if types is not None:
-            statement = statement.where(Entry.type.in_(list(types)))
-        if attribute is not None:
-            statement = statement.where(
-                Entry.type.in_(ATTRIBUTE_ENTRY_TYPES),
-                func.lower(Entry.payload["name"].astext) == attribute.lower(),
-            )
-        if text is not None:
-            statement = statement.where(
-                or_(ilike_contains(Entry.title, text), ilike_contains(Entry.body, text))
-            )
-        return statement
+        return statement.where(
+            *_filter_conditions(nos=nos, types=types, attribute=attribute, text=text)
+        )
 
     async def headings(self, task_id: uuid.UUID) -> list[EntryHeading]:
         """Опись дела: заголовки всех записей задачи, без тел и без нагрузки целиком.
@@ -532,6 +542,46 @@ class EntryRepository:
         last = await self._session.scalar(
             select(Entry.id).where(Entry.task_id == task_id, Entry.no == shown[-1].no)
         )
+        assert last is not None
+        return Page(items=shown, next_cursor=encode_sort_cursor([shown[-1].no], last), total=total)
+
+    async def owned_heading_page(
+        self,
+        owned: ColumnElement[bool],
+        *,
+        nos: Sequence[int] | None = None,
+        types: Sequence[EntryType] | None = None,
+        text: str | None = None,
+        exclude_nos: Collection[int] = (),
+        after_no: int | None = None,
+        limit: int,
+        cursor: str | None = None,
+    ) -> Page[EntryHeading]:
+        """Страница описи дела проекта или области без тел, в порядке `no`, и число всех
+        подобранных: те же отборы, что у `list_project_page`, и та же форма, что у
+        `heading_page` задачи.
+
+        `owned` — условие владельца дела (`Entry.project_id == …` или `Entry.area_id == …`).
+        `total` — число записей по отбору на момент
+        чтения, курсор его не сужает.
+        """
+        conditions = [owned, *_filter_conditions(nos=nos, types=types, text=text)]
+        if exclude_nos:
+            conditions.append(Entry.no.not_in(list(exclude_nos)))
+        if after_no is not None:
+            conditions.append(Entry.no > after_no)
+        total = int(
+            await self._session.scalar(select(func.count()).select_from(Entry).where(*conditions))
+            or 0
+        )
+        if cursor is not None:
+            (cursor_no,), _ = decode_sort_cursor(cursor, arity=1)
+            conditions.append(Entry.no > cursor_no)
+        rows = await self._headings(and_(*conditions), limit=limit + 1)
+        if len(rows) <= limit:
+            return Page(items=rows, next_cursor=None, total=total)
+        shown = rows[:limit]
+        last = await self._session.scalar(select(Entry.id).where(owned, Entry.no == shown[-1].no))
         assert last is not None
         return Page(items=shown, next_cursor=encode_sort_cursor([shown[-1].no], last), total=total)
 

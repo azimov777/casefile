@@ -98,7 +98,9 @@ a rule that was replaced. Read them every time you enter a task, a small one too
 4. Titles first, bodies only of the entries you need. `get_project` gives titles and
    addresses, not bodies. Pick the entries whose title is about your work and read just
    them: `read_project_entries(key="TRK/importer", nos=[3, 7])`. Do not read the whole
-   case.
+   case. The titles of a case by pages, without bodies: `list_project_entries(key="TRK/importer",
+   types=["decision"], in_force=true)` lists the decisions in force, `total` is how many there
+   are, only `next_cursor: null` ends the list.
 5. To find a note by a word, search instead of paging:
    `read_project_entries(key="TRK/importer", text="retry", in_force=true)` — `text` is a
    substring of titles and bodies, `in_force=true` drops the replaced ones. Searching is

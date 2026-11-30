@@ -371,6 +371,7 @@ simple("list_areas", key="TRK", include_archived=True, limit=MAX_AREAS_PAGE)
 simple("list_see_also", key=f"TRK/{area_key(0)}", limit=MAX_SEE_ALSO_PAGE)
 simple("list_task_decisions", key="TRK-1")
 simple("list_task_entries", key="TRK-1", limit=HEADING_PAGE_LIMIT)
+simple("list_project_entries", key="TRK", limit=HEADING_PAGE_LIMIT)
 
 
 @case("get_task")
