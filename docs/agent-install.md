@@ -329,7 +329,8 @@ Claude Code. Then sign in as in step 3.
 
 The MCP server also serves the skill itself, as the resource `skill://casefile/SKILL.md`,
 always of the same version as the server; a copy installed in the harness is there before
-any connection exists. The `plugin` and `stable` branches move to a release only after
+any connection exists. A client that does not read skills from the server itself gets the
+same files from the tools `list_skills` and `get_skill`. The `plugin` and `stable` branches move to a release only after
 that release's images are published, so an installed skill never runs ahead of the server.
 
 ## 5. Verify

@@ -17,6 +17,7 @@ SDK после выпуска — `TRK-407`.
 import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,9 @@ __all__ = [
     "SKILLS_EXTENSION",
     "CasefileSkills",
     "GetSkillParams",
+    "Skill",
     "advertise_on_handshake",
+    "skill_catalog",
 ]
 
 #: Корень скилов: `skills/` в корне репозитория и в образе (`/app/skills`).
@@ -66,13 +69,28 @@ class _File:
     path: Path
     digest: str
     size: int
+    text: str
 
 
 @dataclass(frozen=True)
-class _Skill:
+class Skill:
     uri: str
     frontmatter: dict[str, Any]
     files: tuple[_File, ...]
+
+    @property
+    def name(self) -> str:
+        return str(self.frontmatter["name"])
+
+    @property
+    def description(self) -> str:
+        return str(self.frontmatter["description"])
+
+    @property
+    def text(self) -> str:
+        """Текст `SKILL.md` целиком, фронтматтер включён."""
+        manifest = next(item for item in self.files if item.uri == self.uri)
+        return manifest.text
 
     def entry(self) -> dict[str, Any]:
         return {
@@ -94,8 +112,8 @@ def _frontmatter(text: str, source: Path) -> dict[str, Any]:
     return data
 
 
-def _load(root: Path) -> dict[str, _Skill]:
-    skills: dict[str, _Skill] = {}
+def _load(root: Path) -> dict[str, Skill]:
+    skills: dict[str, Skill] = {}
     for directory in sorted(item for item in root.iterdir() if item.is_dir()):
         manifest = directory / "SKILL.md"
         front = _frontmatter(manifest.read_text(encoding="utf-8"), manifest)
@@ -106,6 +124,7 @@ def _load(root: Path) -> dict[str, _Skill]:
             raw = path.read_bytes()
             files.append(
                 _File(
+                    text=raw.decode("utf-8"),
                     uri=f"skill://{directory.name}/{path.relative_to(directory).as_posix()}",
                     path=path,
                     digest="sha256:" + hashlib.sha256(raw).hexdigest(),
@@ -118,7 +137,7 @@ def _load(root: Path) -> dict[str, _Skill]:
                 f"{directory}: {len(files)} files, {total} bytes exceed the SEP-2640 limits "
                 f"({MAX_SKILL_FILES} files, {MAX_SKILL_BYTES} bytes)"
             )
-        skill = _Skill(
+        skill = Skill(
             uri=f"skill://{directory.name}/SKILL.md", frontmatter=front, files=tuple(files)
         )
         skills[skill.uri] = skill
@@ -127,13 +146,20 @@ def _load(root: Path) -> dict[str, _Skill]:
     return skills
 
 
+@cache
+def skill_catalog() -> dict[str, Skill]:
+    """Каталог `skills/`: адрес `SKILL.md` → скил. Читается один раз, им же пользуются
+    инструменты `list_skills` и `get_skill` и расширение: копий каталога нет."""
+    return _load(SKILLS_DIR)
+
+
 class CasefileSkills(Extension):
     """Расширение SEP-2640 без `directoryRead`: перечень, выдача и ресурсы файлов."""
 
     identifier = SKILLS_EXTENSION
 
     def __init__(self, root: Path = SKILLS_DIR) -> None:
-        self._skills = _load(root)
+        self._skills = skill_catalog() if root == SKILLS_DIR else _load(root)
 
     def resources(self) -> Sequence[ResourceBinding]:
         bindings = []
@@ -148,7 +174,7 @@ class CasefileSkills(Extension):
                             name=name,
                             description=skill.frontmatter["description"] if is_manifest else None,
                             mime_type="text/markdown",
-                            text=item.path.read_text(encoding="utf-8"),
+                            text=item.text,
                         )
                     )
                 )

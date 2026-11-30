@@ -131,6 +131,7 @@ export const errors = {
   search_field_unknown: 'There is no such field to filter by.',
   search_operator_not_supported: 'This operator does not apply to this field.',
   search_value_invalid: 'The value of the filter condition is not allowed.',
+  skill_not_found: 'There is no skill with that name.',
   summary_required: 'Leaving “in_progress” requires a summary.',
   task_already_in_project: 'The task is already in this project.',
   task_blocked: 'The task has an open blocker.',

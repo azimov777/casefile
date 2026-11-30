@@ -262,6 +262,8 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 
 **Journal**
 - `wait_journal` — returns journal entries after a sequence number, waiting for new ones
+- `list_skills` — lists the skills the server carries: name, description and resource address of each
+- `get_skill` — returns the text of one skill's `SKILL.md` by name, the same file the `skill://` resources serve, in pieces by `offset` when it is longer than one answer
 
 ## Everyday
 
