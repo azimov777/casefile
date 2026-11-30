@@ -320,10 +320,17 @@ class EntryRepository:
         nos: Sequence[int] | None = None,
         types: Sequence[EntryType] | None = None,
         after_no: int | None = None,
+        since: datetime | None = None,
+        newest: bool = False,
         limit: int | None = None,
         cursor: str | None = None,
     ) -> Page[Entry]:
         """Страница записей задачи в порядке `no`, с телами и нагрузкой.
+
+        `since` оставляет записи, поданные не раньше момента. `newest` ведёт страницы с
+        конца дела (TRK-848): страница — последние `limit` записей, внутри неё по
+        возрастанию `no`, а курсор ведёт к более старым; курсор такого обхода несёт два
+        ключа, и прямой его не принимает.
 
         Порядок — номер в задаче, а не `(created_at, id)` общей пагинации: записи одной
         транзакции получают одно `created_at`, и только `no` даёт тот порядок, в котором
@@ -339,6 +346,8 @@ class EntryRepository:
             nos=nos,
             types=types,
             after_no=after_no,
+            since=since,
+            newest=newest,
             limit=limit,
             cursor=cursor,
         )
@@ -442,6 +451,8 @@ class EntryRepository:
         attribute: str | None = None,
         text: str | None = None,
         exclude_nos: Collection[int] = (),
+        since: datetime | None = None,
+        newest: bool = False,
     ) -> Page[Entry]:
         size = resolve_limit(limit)
         statement = self._filtered(
@@ -449,6 +460,10 @@ class EntryRepository:
         )
         if exclude_nos:
             statement = statement.where(Entry.no.not_in(list(exclude_nos)))
+        if since is not None:
+            statement = statement.where(Entry.created_at >= since)
+        if newest:
+            return await self._newest_page(statement, size, after_no=after_no, cursor=cursor)
         boundary = after_no
         if cursor is not None:
             (cursor_no,), _ = decode_sort_cursor(cursor, arity=1)
@@ -462,6 +477,37 @@ class EntryRepository:
         page = rows[:size]
         last = page[-1]
         return Page(items=page, next_cursor=encode_sort_cursor([last.no], last.id))
+
+    async def _newest_page(
+        self,
+        statement: Select[Any],
+        size: int,
+        *,
+        after_no: int | None,
+        cursor: str | None,
+    ) -> Page[Entry]:
+        """Страница с конца: записи с наибольшими `no`, отданные по возрастанию.
+
+        Курсор — `[no самой старой записи страницы, 0]`: следующая страница берёт записи
+        с меньшим `no`. Второй ключ только отличает этот курсор от прямого.
+        """
+        if after_no is not None:
+            statement = statement.where(Entry.no > after_no)
+        if cursor is not None:
+            (cursor_no, _), _ = decode_sort_cursor(cursor, arity=2)
+            statement = statement.where(Entry.no < cursor_no)
+        rows = list(
+            await self._session.scalars(statement.order_by(Entry.no.desc()).limit(size + 1))
+        )
+        if len(rows) <= size:
+            return Page(items=rows[::-1], next_cursor=None)
+        page = rows[:size][::-1]
+        return Page(items=page, next_cursor=encode_sort_cursor([page[0].no, 0], page[0].id))
+
+    async def count_for_task(self, task_id: uuid.UUID) -> int:
+        """Сколько записей в деле задачи, всех типов."""
+        statement = select(func.count()).select_from(Entry).where(Entry.task_id == task_id)
+        return int(await self._session.scalar(statement) or 0)
 
     @staticmethod
     def _filtered(

@@ -131,7 +131,7 @@ def page_entry(base: EntryView, *, body_from: int = 0, step: int | None = None) 
     return EntryPageView(**data)
 
 
-def _size(view: EntryPageView) -> int:
+def _size(view: Any) -> int:
     """Знаков записи в ответе вместе с запятой."""
     return length(compact_json(view)) + 1
 
@@ -144,33 +144,49 @@ def entries_page[RowT](
     cursor_key: Callable[[EntryPageView], int],
     body_from: int = 0,
     reserve: int = PAGE_RESERVE,
-) -> PageView[EntryPageView]:
+    newest: bool = False,
+    cursor_of: Callable[[EntryPageView], str] | None = None,
+    shape: Callable[[EntryPageView], Any] = lambda view: view,
+) -> PageView[Any]:
     """Страница записей по бюджету знаков.
 
     `rows` — записи, которые отдал сервис по `limit`; `make` строит запись ответа;
     `cursor_key` — число, по которому курсор страницы ведёт дальше (`no` в деле, `seq` в
     ленте). Если вошли не все строки, курсор встаёт на последнюю вошедшую, иначе остаётся
     курсор сервиса.
+
+    `newest` — страница с конца дела (`get_task_case` с `last`): строки идут по возрастанию,
+    но бюджет набирается от новых к старым, всегда входит самая новая, а курсор встаёт на
+    самую старую вошедшую и строится `cursor_of`. `shape` приводит запись к виду ответа
+    инструмента; размер считается по нему.
     """
     budget = RESPONSE_LIMIT - reserve
     bases = [make(row) for row in rows]
     views = [page_entry(base, body_from=body_from) for base in bases]
-    if views and _size(views[0]) > budget:
+    if newest:
+        views.reverse()
+        bases.reverse()
+    if views and _size(shape(views[0])) > budget:
         for step in SHRINK_STEPS:
             views[0] = page_entry(bases[0], body_from=body_from, step=step)
-            if _size(views[0]) <= budget:
+            if _size(shape(views[0])) <= budget:
                 break
     used = 0
     count = 0
     for view in views:
-        used += _size(view)
+        used += _size(shape(view))
         if used > budget and count > 0:
             break
         count += 1
     shown = views[:count]
+    if newest:
+        shown.reverse()
     if count < len(views):
-        last = shown[-1]
-        next_cursor = encode_sort_cursor([cursor_key(last)], uuid.UUID(last.id))
+        edge = shown[0] if newest else shown[-1]
+        if cursor_of is not None:
+            next_cursor = cursor_of(edge)
+        else:
+            next_cursor = encode_sort_cursor([cursor_key(edge)], uuid.UUID(edge.id))
     else:
         next_cursor = service_cursor
-    return page(shown, next_cursor=next_cursor)
+    return page([shape(view) for view in shown], next_cursor=next_cursor)
