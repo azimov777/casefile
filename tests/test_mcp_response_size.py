@@ -55,6 +55,7 @@ from app.domain.write_limits import (
     TextLimit,
 )
 from app.mcp.response_size import RESPONSE_LIMIT, response_length
+from app.mcp.tools.discussions.list_discussions import MAX_DISCUSSIONS_PAGE
 from app.services import areas as areas_service
 from app.services import files as files_service
 from app.services import installation_settings as settings_service
@@ -78,7 +79,6 @@ OVER_LIMIT: dict[str, str] = {
     "read_project_entries": "TRK-808",
     "wait_journal": "TRK-808",
     "search_tasks": "TRK-809",
-    "list_discussions": "TRK-810",
     "list_files": "TRK-810",
     "delete_files": "TRK-810",
 }
@@ -338,9 +338,10 @@ simple("search_tasks", project=["TRK"], fields=[], limit=200)
 simple("read_entries", key="TRK-1", limit=200)
 simple("read_project_entries", key="TRK", limit=200)
 simple("wait_journal", project="TRK", after=0, limit=200, timeout=0)
-simple("list_discussions", project="TRK", limit=200)
+simple("list_discussions", project="TRK", limit=MAX_DISCUSSIONS_PAGE)
 simple("list_files", project="TRK", limit=200)
 simple("list_task_links", key="TRK-1", limit=97)
+simple("list_task_decisions", key="TRK-1")
 simple("list_task_entries", key="TRK-1", limit=HEADING_PAGE_LIMIT)
 
 
