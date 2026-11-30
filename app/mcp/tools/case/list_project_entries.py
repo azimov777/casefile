@@ -24,19 +24,18 @@ def register(tools: Toolset) -> None:
         limit: LimitArg = None,
         cursor: CursorArg = None,
     ) -> CountedPageView[OwnedEntryRowView]:
-        """Lists the entries of a project's or area's case by pages, without bodies, in
-        number order: the decisions and findings in force, the rest of the case, or both.
+        """Lists the titles of a project's or area's case, bodies left out, in order of `no`
+        and by pages: the decisions and findings in force, the rest of the case, or both.
 
         A row is `ref`, `no`, `type`, `author`, `created_at` and `title`, with `target` where
         the entry names one, and on a decision or finding `status` and the number that
-        superseded it in `superseded_by`. `types=["decision"]` with `in_force=true` lists the
-        decisions that set the work; `in_force=false` lists those out of force.
+        superseded it in `superseded_by`. `types=["decision"]` with `in_force=true` gives the
+        decisions that set the work; `in_force=false` gives those out of force.
 
-        A page holds up to 44 rows: `limit` above 44 gets `invalid_page_size`.
-
-        Filters combine with `and`; `text` looks in titles and bodies. `total` is the number of
-        all entries the filters match at the moment of reading, `next_cursor: null` means the
-        last page of that moment. Entry bodies come from `read_project_entries`.
+        At most 44 rows come in a page; a larger `limit` is refused with `invalid_page_size`.
+        The filters are joined by `and`, `text` looks in titles and bodies. `total` counts
+        the matches as of the call, and a page without `next_cursor` ends that count. The
+        bodies of the rows are read by `read_project_entries`.
         """
         async with runtime.call() as (session, actor):
             owner = await areas_service.get_owner(session, key)
