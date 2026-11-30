@@ -268,8 +268,7 @@ def register(tools: Toolset) -> None:
         `relates`, named by this task's role. `list_task_links` lists them one line each;
         the parent's goal, summary and decisions are in the parent's own `get_task`.
 
-        Entries inside the answer, such as the summary and the remarks, carry their `refs`
-        with the `title` of every target.
+        Each `refs` item of its entries has the target's `title`.
 
         The summary covers the case up to its own `no`; entries with a greater `no` are
         returned by `read_entries` with `after_no`. The index carries titles only, and

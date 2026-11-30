@@ -35,8 +35,8 @@ def register(tools: Toolset) -> None:
         lifted.
 
         A reference in `refs` and `lifted_by` is `ref` with the `title` of the task, entry
-        or discussion it points at; a URL, a missing target and a target in a project
-        closed to you have none. A title cut at its limit ends with `…` and `title_length`
+        or discussion it points at; a URL, a missing target and a target of a closed
+        project have none. A title cut at its limit ends with `…` and `title_length`
         gives the full length; the target itself is read by its address.
 
         Entries of many cases in one stream, with a wait for new ones, come from
