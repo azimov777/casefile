@@ -81,6 +81,14 @@ Read before you act, because the case already holds choices you must not redo:
     project you cannot open; `list_task_links(key="TRK-42")` names them;
 - a reference like `TRK-7#12` in the text is an entry — `read_entries(key="TRK-7", nos=[12])`;
   `TRK~7#3` is an entry of a discussion — `read_project_entries(key="TRK~7", nos=[3])`.
+- a case of a project, an area or a discussion as a run of entries, the way `get_task_case`
+  reads a task's: `get_discussion_case(key="TRK~7")` from the first entry to the last, page by
+  page with `next_cursor`; `get_project_case(key="TRK")` and `get_area_case(key="TRK/importer")`
+  hold hundreds of entries, so a call with no `last`, `since` or `cursor` gives the newest ones,
+  and `next_cursor` leads to older ones (`last=10` takes the latest ten in reading order;
+  `since="2026-11-30T00:00:00Z"` alone goes forward from that date; send `last` or `since` again
+  with `next_cursor`). A decision or finding shows its `status`. Entries by type, number, status
+  or text — `read_project_entries`.
 
 **Read the knowledge of the project.** What the work must follow is kept in cases of two
 kinds: the case of the project (rules and facts of the whole project) and the case of each

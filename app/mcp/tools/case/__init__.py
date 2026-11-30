@@ -30,6 +30,9 @@ from app.mcp.tools.case import (
     add_verdict,
     answer,
     ask,
+    get_area_case,
+    get_discussion_case,
+    get_project_case,
     list_project_entries,
     list_task_entries,
     read_entries,
@@ -50,6 +53,9 @@ TOOLS: Sequence[ModuleType] = (
     add_verdict,
     read_project_entries,
     list_project_entries,
+    get_project_case,
+    get_area_case,
+    get_discussion_case,
     add_project_entry,
 )
 

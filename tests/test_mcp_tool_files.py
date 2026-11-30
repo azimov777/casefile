@@ -26,6 +26,7 @@ GROUP_SHARED_FILES = {
     "arguments.py",
     "case_pages.py",
     "entry_pages.py",
+    "owner_case.py",
     "state.py",
     "views.py",
 }

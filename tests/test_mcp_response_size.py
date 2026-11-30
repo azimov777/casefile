@@ -101,6 +101,8 @@ def area_key(number: int) -> str:
 
 BULK_TASKS = 250
 ENTRIES = 300
+CASE_ENTRIES = 100
+CASE_AREA = "spare"
 CHILDREN = 100
 LINKS = 100
 DISCUSSIONS = 250
@@ -129,6 +131,7 @@ class World:
     spare: dict[str, str] = field(default_factory=dict)
     file_ids: list[str] = field(default_factory=list)
     decision_nos: list[int] = field(default_factory=list)
+    discussion: str = ""
 
 
 def sections(full: bool, checks: int = 1) -> dict[str, Any]:
@@ -291,7 +294,7 @@ async def build(session: ClientSession, world: World) -> None:
         reason="Архив для замера",
     )
     for number in range(DISCUSSIONS):
-        await call(
+        asked = await call(
             session,
             "ask",
             key=big_task,
@@ -299,6 +302,19 @@ async def build(session: ClientSession, world: World) -> None:
             title=big(255, f"Вопрос {number} "),
             body=big(2_000),
         )
+        if number == 0:
+            world.discussion = str(asked["discussion"])
+    # Дела области и обсуждения в сотню записей: `get_area_case` и `get_discussion_case`.
+    for number in range(CASE_ENTRIES):
+        for owner in (f"TRK/{CASE_AREA}", world.discussion):
+            await call(
+                session,
+                "add_project_entry",
+                key=owner,
+                type="note",
+                title=big(255, f"Запись {number} "),
+                body=big(body_of(number)),
+            )
     # Задачи под случаи изменяющих инструментов: у каждой своя роль, чтобы случаи не мешали.
     world.spare["transition"] = await new_task(world, "Для transition")
     world.spare["update"] = await new_task(world, "Для update_task")
@@ -363,6 +379,10 @@ simple("search_tasks", project=["TRK"], fields=[], limit=200)
 simple("read_entries", key="TRK-1", limit=200)
 simple("get_task_case", key="TRK-1", limit=200)
 simple("get_task_case_last", key="TRK-1", last=200, since="2020-01-01T00:00:00Z")
+simple("get_project_case", key="TRK", limit=200)
+simple("get_project_case_last", key="TRK", last=200, since="2020-01-01T00:00:00Z")
+simple("get_area_case", key=f"TRK/{CASE_AREA}", limit=200)
+simple("get_area_case_last", key=f"TRK/{CASE_AREA}", last=200, since="2020-01-01T00:00:00Z")
 simple("read_project_entries", key="TRK", limit=200)
 simple("wait_journal", project="TRK", after=0, limit=200, timeout=0)
 simple("list_discussions", project="TRK", limit=MAX_DISCUSSIONS_PAGE)
@@ -383,6 +403,18 @@ async def _get_task(world: World) -> CallToolResult:
 @case("get_task_brief")
 async def _get_task_brief(world: World) -> CallToolResult:
     return await raw(world, "get_task_brief", key=world.big_task)
+
+
+@case("get_discussion_case")
+async def _get_discussion_case(world: World) -> CallToolResult:
+    return await raw(world, "get_discussion_case", key=world.discussion, limit=200)
+
+
+@case("get_discussion_case_last", tool="get_discussion_case")
+async def _get_discussion_case_last(world: World) -> CallToolResult:
+    return await raw(
+        world, "get_discussion_case", key=world.discussion, last=200, since="2020-01-01T00:00:00Z"
+    )
 
 
 @case("read_file")

@@ -220,6 +220,9 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 - `add_verdict` — files the outcome of one review check
 - `list_project_entries` — lists the entries of a project's or area's case by pages without bodies: number, type, author, time, title and, on a decision or finding, its standing; selects the decisions and findings in force or the rest of the case
 - `read_project_entries` — returns entry bodies of one project's, area's or discussion's case, with payload, in number order; filters by number, type, status and a substring of the title or body
+- `get_project_case` — reads the case of a project as a run of entries under a short header, newest first by pages when no argument is given; `last` takes the latest entries, `since` entries from a date
+- `get_area_case` — reads the case of an area the same way, with the `status` of its decisions and findings
+- `get_discussion_case` — reads the case of a discussion from its first entry to its last by pages; `last` takes the latest entries, `since` entries from a date
 - `add_project_entry` — files a decision, finding, artifact or note in a project's or an area's case, or a note in a discussion's case
 
 **Discussions**
