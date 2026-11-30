@@ -2,12 +2,11 @@
 
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from app.domain import write_limits as limits
 from app.mcp.tools.files.list_files import ProjectFilterArg, QueryArg, TypeFilterArg
 from app.mcp.toolset import DESTRUCTIVE, Toolset
-from app.mcp.views import AttachedFileView, attached_file
 from app.services import files as files_service
 
 ExpectedCountArg = Annotated[
@@ -25,6 +24,12 @@ UnopenedOnlyArg = Annotated[
 ]
 
 
+class DeletedFilesView(BaseModel):
+    """How many files the call erased: a number, whatever their count."""
+
+    deleted: int = Field(description="Number of files erased; equals `expected_count`")
+
+
 def register(tools: Toolset) -> None:
     """Объявляет `delete_files`."""
     runtime = tools.runtime
@@ -36,10 +41,12 @@ def register(tools: Toolset) -> None:
         query: QueryArg = None,
         mime_type: TypeFilterArg = None,
         unopened: UnopenedOnlyArg = False,
-    ) -> list[AttachedFileView]:
+    ) -> DeletedFilesView:
         """Erases the bytes of every live file the filter picks and keeps their tombstones.
         Without a filter that is every file of the installation. Count the picked files
-        with `list_files` first: the call deletes only when `expected_count` equals them.
+        with `list_files` first: the call deletes only when `expected_count` equals them. The
+        answer is the number deleted; tombstones are read by `list_files` with
+        `include_deleted`.
         """
         async with runtime.call() as (session, actor):
             check = limits.WriteLimits()
@@ -55,4 +62,4 @@ def register(tools: Toolset) -> None:
                 mime_type=mime_type,
                 unopened=unopened,
             )
-            return [attached_file(card) for card in cards]
+            return DeletedFilesView(deleted=len(cards))

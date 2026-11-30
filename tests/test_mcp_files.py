@@ -32,6 +32,7 @@ from app.domain.project_access import ProjectAccess
 from app.mcp import file_links
 from app.mcp.file_links import FileLinks, LinkKind, link_origin, register_file_routes
 from app.mcp.runtime import Runtime
+from app.mcp.tools.files.list_files import MAX_FILES_PAGE
 from app.services.auth import Actor
 from conftest import MCP_BASE_URL, call, refuse, tool_text
 from mcp import ClientSession
@@ -476,6 +477,30 @@ async def test_unopened_filter_and_bulk_delete_with_a_confirmed_count(
         )
         assert len((await call(session, "list_files"))["items"]) == 3
         done = await call(session, "delete_files", expected_count=2, mime_type="image")
-        assert {item["id"] for item in done["result"]} >= {image["id"]}
+        assert done == {"deleted": 2}
+        tombstones = await call(session, "list_files", include_deleted=True, mime_type="image")
+        assert image["id"] in {item["id"] for item in tombstones["items"]}
         remaining = (await call(session, "list_files"))["items"]
         assert [item["id"] for item in remaining] == [doc["id"]]
+
+
+async def test_list_files_pages_by_cursor_give_every_file_once_and_refuse_a_page_over_the_limit(
+    mcp_server: MCPServer, main_secret: str, project: Project
+) -> None:
+    """Обход по `next_cursor` отдаёт каждый файл один раз; `limit` выше предела отказывает."""
+    async with served(mcp_server, main_secret) as (session, curl):
+        made = {
+            (await stored(session, curl, f"f{n}.txt", f"т{n}".encode(), "text/plain"))["id"]
+            for n in range(MAX_FILES_PAGE + 5)
+        }
+        seen: list[str] = []
+        cursor = None
+        while True:
+            args = {"limit": 7} | ({} if cursor is None else {"cursor": cursor})
+            got = await call(session, "list_files", **args)
+            seen += [item["id"] for item in got["items"]]
+            cursor = got["next_cursor"]
+            if cursor is None:
+                break
+        assert len(seen) == len(set(seen)) == len(made) and set(seen) == made
+        assert "invalid_page_size" in await refuse(session, "list_files", limit=MAX_FILES_PAGE + 1)
