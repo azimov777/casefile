@@ -49,7 +49,7 @@ A session ends or the context fills up, and the next agent starts from scratch: 
 
 Casefile gives every task a **case file** — an append-only log the agent writes as it works.
 
-- **Hand-offs that survive a fresh context.** The next agent reads the latest summary, the open questions and an index of the case, then carries on. No re-discovery.
+- **Hand-offs that survive a fresh context.** The next agent reads the latest summary, the open questions and the lines of the latest case entries, then carries on. No re-discovery.
 - **Built for agents, over MCP.** Agents create and split tasks, record decisions and dead ends, ask you questions, and close with a verdict on every check.
 - **You stay in the loop.** A live board and task pages show what every agent is doing. Answer questions, leave remarks and hand each agent its own access — right from the browser.
 - **Guardrails, not bureaucracy.** No closing without a summary and a passed verdict per check; no starting a blocked task. Nothing else — no sprints, no estimates, no automation.
@@ -65,7 +65,7 @@ Casefile gives every task a **case file** — an append-only log the agent write
 ## How it's different
 
 - **Not a notes file.** A `CLAUDE.md` or `handoff.md` gets overwritten: the attempt that failed two days ago disappears, and two sessions edit the same file. A case file is append-only — a correction is a new entry that points at the old one. Keep `CLAUDE.md` for per-repo rules; Casefile is per task.
-- **Not a memory server.** Memory MCPs recall facts by similarity. Casefile recalls nothing clever: it is a work log per task, read in a fixed order — card, latest summary, open questions, index, then only the entries you need.
+- **Not a memory server.** Memory MCPs recall facts by similarity. Casefile recalls nothing clever: it is a work log per task, read in a fixed order — card, latest summary, open questions, latest entries, then only the entries you need.
 - **Not an issue tracker with MCP bolted on.** An issue is a description and a thread anyone can edit. Case entries are typed and never edited, and the tracker refuses writes that would break the record.
 - **Not an orchestrator.** It never starts agents, runs timers or moves tasks by itself. Handing out work and noticing a dead session stay with you and your agent harness.
 
@@ -199,7 +199,9 @@ with copy buttons, on its `/start` page.
 Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 
 **Tasks**
-- `get_task` — returns everything about one task in a single call: card, parent and children, links, computed features, latest summary, open questions, unresolved remarks, its discussions, case index and transition targets
+- `get_task` — returns one task in a single call: card, parent, computed features, the whole latest summary, lines of the latest five case entries and transition targets; every list that can grow (links, decisions, discussions, open questions, remarks, blockers) comes as a number with the method that lists it
+- `get_task_brief` — returns where one task stands in a short answer: `state`, a card header, parent, features and transition targets; no sections and no lists
+- `get_task_case` — reads the case of one task as a run of entries under a short header, oldest first by pages; `order`, `page: "last"` and `query` (the language of `search_tasks`) choose the window
 - `search_tasks` — searches tasks by a query-language string, by separate conditions, or by both
 - `create_task` — creates a task in `backlog` in an area of its project (`area_required` without one), optionally as a child of a parent task
 - `update_task` — changes the given fields of a task; fields left out stay as they are
@@ -209,19 +211,24 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 
 **Case**
 - `read_entries` — returns entry bodies of one task's case, with payload, in number order
+- `list_task_entries` — lists the entries of one task's case by pages without bodies: number, type, author, time, title and what the entry refers to; selects open remarks and questions
 - `add_summary` — files a summary: the handover note of a case, in four parts
 - `add_entry` — files an entry without payload: a decision, attempt, finding, artifact, remark or note
 - `ask` — files a question to registry participants in a discussion; asked about a task, it opens the discussion and attaches the task in the same call
 - `answer` — answers a question of a discussion or of a task's case, or closes one still unanswered as `withdrawn` or `replaced` by a later question, with a reason; an answered question cannot be withdrawn
 - `resolve` — resolves a remark on a task: its outcome and where the work went
 - `add_verdict` — files the outcome of one review check
+- `list_project_entries` — lists the entries of a project's or area's case by pages without bodies: number, type, author, time, title and, on a decision or finding, its standing; selects the decisions and findings in force or the rest of the case
 - `read_project_entries` — returns entry bodies of one project's, area's or discussion's case, with payload, in number order; filters by number, type, status and a substring of the title or body
+- `get_project_case` — reads the case of a project as a run of entries under a short header, oldest first by pages, with the same window
+- `get_area_case` — reads the case of an area the same way, with the `status` of its decisions and findings
+- `get_discussion_case` — reads the case of a discussion from its first entry to its last by pages, with the same window
 - `add_project_entry` — files a decision, finding, artifact or note in a project's or an area's case, or a note in a discussion's case
 
 **Discussions**
 - `add_conclusion` — files a discussion's conclusion: what is decided, superseded and still open
 - `close_discussion` — closes a discussion with its final conclusion, in one transaction
-- `list_discussions` — lists discussions with filters by project, status, turn and attached task: address, title, status, turn, open questions, closing time
+- `list_discussions` — lists discussions with filters by project, status, turn, attached task and a word of the title: address, title, status, turn, open questions, number of attached tasks, closing time (the tasks themselves: `search_tasks` with `discussion: TRK~N`)
 
 **Files**
 - `request_file_upload` — returns a one-time link and the `curl -T` command that uploads a new file to a project; the bytes go from disk to the tracker and never through the model
@@ -233,11 +240,16 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 
 **Links**
 - `link` — links two tasks and files `link_added` in both cases, or attaches a task to a discussion
+- `list_task_links` — lists the links of a task page by page, one line each: key, this_task_is (the asked task's role), title, status
+- `list_see_also` — lists the areas that whoever works in an area also reads, page by page: address, title of the linked area and the reason
+- `list_task_decisions` — lists the project and area decisions a task relies on, all in one answer: ref, title, status and the successor of a replaced one
 - `unlink` — removes a link and files `link_removed` in both cases, or detaches a task from a discussion
 
 **Projects & participants**
-- `get_project` — returns one project by its key, or an area by its address in the same shape: key, title, description, current attribute values, the decisions and findings in force and the index of the rest of its case
+- `get_project` — returns one project by its key, or an area by its address in the same shape: the card (key, title, description, archive time) and the number of its attributes, decisions and findings in force, areas, area links and case entries, no lists; each list has its own tool
+- `list_attributes` — lists the current attribute values of a project or an area page by page, with the number of all of them
 - `list_projects` — lists the installation's projects the agent may use: key, title and archive time; archived ones only when asked
+- `list_areas` — lists a project's areas page by page: address, title, description, the number of decisions and findings in force and archive time; archived ones only when asked
 - `list_participants` — lists the participant registry: the possible addressees of a question
 - `create_project` — creates a project
 - `update_project` — changes a project's title and description, recording each change in its case
@@ -250,6 +262,8 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 
 **Journal**
 - `wait_journal` — returns journal entries after a sequence number, waiting for new ones
+- `list_skills` — lists the skills the server carries: name, description and resource address of each
+- `get_skill` — returns the text of one skill's `SKILL.md` by name, the same file the `skill://` resources serve, in pieces by `offset` when it is longer than one answer
 
 ## Everyday
 
@@ -257,7 +271,7 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 |---|---|
 | Update right now | run the install line again |
 | Turn auto-update off | `CASEFILE_AUTO_UPDATE=false` in `~/casefile/.env`, then `docker compose up -d --no-deps updater` in `~/casefile` |
-| Stay on one release | `CASEFILE_VERSION=0.17.1` in `~/casefile/.env` |
+| Stay on one release | `CASEFILE_VERSION=0.18.0` in `~/casefile/.env` |
 | Stop / start | `docker compose stop` / `docker compose start` in `~/casefile` |
 | Remove everything, data included | `docker compose down -v` in `~/casefile` |
 | Move to another machine or your own server | [`docs/moving.md`](docs/moving.md) |

@@ -32,24 +32,57 @@ harness may show them with a prefix.
 get_task(key="TRK-42")
 ```
 
-Read before you act, because the case already holds choices you must not redo:
+Read before you act, because the case already holds choices you must not redo. `get_task`
+gives the whole latest summary in `state.last_summary` and the lines of the latest five entries
+in `last_entries` (no bodies); the case itself is read as below:
 
-- entries newer than the summary — `read_entries(key="TRK-42", after_no=<no of the summary>)`;
+- the list of the whole case, a row per entry without bodies, by pages with the total —
+  `list_task_entries(key="TRK-42")`; `open=true` keeps unresolved remarks and unanswered questions;
+- the case as a run of entries under a short header (the latest summary cut to its next step and
+  blockers), from the oldest entry to the newest, page by page — `get_task_case(key="TRK-42")`;
+  selecting entries (`query`), the order, the last page, `limit`, cursors and what a cut body
+  means are in the skill `casefile-search`; by type or number — `read_entries`;
+- entries newer than the summary — `read_entries(key="TRK-42", after_no=<state.last_summary.no>)`;
 - decisions and attempts, failed ones included — `read_entries(key="TRK-42", types=["decision", "attempt"])`;
 - if there is a `parent`: its summary and its decisions bind this task —
-  `get_task(key="TRK-40")`, `read_entries(key="TRK-40", types=["decision"])`;
-- the decisions the task relies on come in `decisions` of `get_task` with their status;
-  a superseded one names its successor, and `search_tasks(decision=["TRK#15"])` lists
-  the tasks done under it. They are not all that binds the work: read the knowledge of
-  the project, as below;
-- the task's discussions come in `discussions` of `get_task`: address (`TRK~7`), title,
-  status, whose turn it is, the open questions and the latest conclusion. The latest
-  conclusion and the human's answers and notes set the work together with the sections
-  (`state` names the ones filed after the sections were last edited); read a discussion
-  in full with `read_project_entries(key="TRK~7")`; the discussions of a project, whose
-  turn it is — `list_discussions(project="TRK", status="open", turn="agent")`;
+  `get_task(key="TRK-40")` (`get_task_brief` only shows where a task stands, not its work), `read_entries(key="TRK-40", types=["decision"])`;
+- `relations` of `get_task` counts the other links (children, `blocks`, `blocked_by`,
+  `relates`); `list_task_links(key="TRK-42")` lists them page by page, one line each: `key`,
+  `this_task_is` (the role of the task you asked about: `blocks` means it blocks `key`),
+  `title`, `status` — so you pick by title which task to open; more lines come with the
+  `next_cursor` of the page, sent back as `cursor`;
+- `get_task` gives every list that can grow as a number, and the number is not zero only
+  when the list is worth a second call:
+  - the decisions the task relies on: `decision_count`; `list_task_decisions(key="TRK-42")`
+    gives `ref`, `title`, `status` and, for a replaced one, `superseded_by` (the successor's
+    `ref` and `title`); `search_tasks(decision=["TRK#15"])` lists the tasks done under a
+    decision. They are not all that binds the work: read the knowledge of the project, as
+    below;
+  - open questions `features.open_questions` live in discussions:
+    `list_discussions(task="TRK-42")` names each with its `open_questions`, a question is read by
+    `read_project_entries(key="TRK~7", types=["question", "answer"])`; remarks without a
+    resolution `features.open_remarks`: `list_task_entries(key="TRK-42", open=true)` lists the
+    rows, the remark with its body by `read_entries(key="TRK-42", types=["remark"])`;
+  - the discussions: `discussion_count`; the conclusions of a task's discussions set its work
+    with the sections, so read `list_discussions(task="TRK-42")` (address `TRK~7`, title,
+    status, whose turn it is, unanswered questions and the latest `conclusion` with its `no`
+    and `title`), then the body: `read_project_entries(key="TRK~7", nos=[<no>])`. The latest
+    conclusion and the human's answers and notes set the work together with the sections:
+    `state.discussions_after_card` counts the ones filed after the sections were last
+    edited, `state.decisions_after_card` the decisions of the case; read a discussion in
+    full with `read_project_entries(key="TRK~7")`; the discussions of a project, whose turn
+    it is — `list_discussions(project="TRK", status="open", turn="agent")`, a discussion by
+    a word of its title — `list_discussions(text="...")`; the tasks attached to one —
+    `search_tasks(query="discussion: TRK~7")`;
+  - blockers: `state.blockers` counts the open ones, `state.hidden_blockers` those of a
+    project you cannot open; `list_task_links(key="TRK-42")` names them;
 - a reference like `TRK-7#12` in the text is an entry — `read_entries(key="TRK-7", nos=[12])`;
   `TRK~7#3` is an entry of a discussion — `read_project_entries(key="TRK~7", nos=[3])`.
+- a case of a project, an area or a discussion as a run of entries, the way `get_task_case`
+  reads a task's: `get_discussion_case(key="TRK~7")`, `get_project_case(key="TRK")`,
+  `get_area_case(key="TRK/importer")`; a decision or finding shows its `status`. Entries by
+  type, number, status or text — `read_project_entries`. Finding tasks and picking entries with
+  `query` is the skill `casefile-search`.
 
 **Read the knowledge of the project.** What the work must follow is kept in cases of two
 kinds: the case of the project (rules and facts of the whole project) and the case of each
@@ -57,24 +90,27 @@ area (rules and facts of one part of it). The tracker does not make you read the
 not warn when you skip: skipping is how an agent redoes a choice already made, or follows
 a rule that was replaced. Read them every time you enter a task, a small one too.
 
-1. The whole project: `get_project(key="TRK")` — its decisions in force, its findings in
-   force and the list of its areas by address and title.
+1. The whole project: `get_project(key="TRK")` gives the card and the numbers
+   (`decision_count`, `finding_count`, `area_count`, ...), no lists. Read the decisions and
+   findings in force with `list_project_entries(key="TRK", types=["decision", "finding"],
+   in_force=true)`: titles and addresses by pages, `total` is how many there are, only
+   `next_cursor: null` ends the list. Page through it every time you enter a task.
 2. The area of the task: its address is `area` in `get_task` (`TRK/importer`). Read it
-   with the same call, `get_project(key="TRK/importer")`: decisions in force bind the work
-   in that area, findings in force are what is known about it. A task from before areas
-   were required may have none; then read the area whose description fits the work.
-3. The other parts the work touches. Read the list of areas from step 1 by title; where
-   the title does not settle it, open the area with the same call and read its
-   description. For every part the goal or the output mentions
+   the same way, `list_project_entries(key="TRK/importer", types=["decision", "finding"],
+   in_force=true)`: decisions in force bind the work in that area, findings in force are
+   what is known about it. A task from before areas were required may have none; then read
+   the area whose description fits the work.
+3. The other parts the work touches. Read `list_areas(key="TRK")`: every row carries the
+   area's title and description. For every part the goal or the output mentions
    besides the task's own area, read its area the same way. Do not read all of them, and
    do not stop at the task's own: a task that changes the importer and the schema binds
    `TRK/importer` and `TRK/schema` alike.
-   Your area's `see_also` in `get_project` names the areas its readers also read, each
+   `list_see_also(key="TRK/importer")` names the areas readers of your area also read, each
    with a reason: open the ones whose reason fits your work, titles first.
-4. Titles first, bodies only of the entries you need. `get_project` gives titles and
+4. Titles first, bodies only of the entries you need. The lists give titles and
    addresses, not bodies. Pick the entries whose title is about your work and read just
    them: `read_project_entries(key="TRK/importer", nos=[3, 7])`. Do not read the whole
-   case.
+   case. The attributes are `list_attributes(key="TRK")`.
 5. To find a note by a word, search instead of paging:
    `read_project_entries(key="TRK/importer", text="retry", in_force=true)` — `text` is a
    substring of titles and bodies, `in_force=true` drops the replaced ones. Searching is
@@ -287,7 +323,9 @@ project since you last looked:
 wait_journal(project="TRK", types=["answer", "note", "remark"], after=<last seq you saw>)
 ```
 
-Keep the `seq` of the last entry you saw and pass it as `after` the next time. An entry
+Start from the `head` of a first call with `timeout=0`: it is the highest `seq` of the
+selection, so `after=head` waits only for what is filed from now on. Keep the `seq` of the
+last entry you saw and pass it as `after` the next time. An entry
 written by a human comes first: it sets the work like an answer does.
 
 ### Discussions
@@ -380,7 +418,7 @@ moment comes: no entry, no move. The feature `deferred` turns `false` on the nex
 and the task is a candidate again, so do not take a task while `deferred` is `true`:
 `in_progress` answers `task_deferred`. Select candidates with `deferred: false` (step
 "Before you start"). To lift the wait earlier, `update_task(key="TRK-42",
-changes={"not_before": null})`. `get_task` shows `deferred` in `features` and, without `brief`, the
+changes={"not_before": null})`. `get_task` shows `deferred` in `features` and the
 date as `not_before`; `search_tasks` returns it in `fields`. It is not a deadline: the tracker reminds no one.
 
 **A question addressed to you** gets `answer(key=<discussion address or task key>,
@@ -417,9 +455,8 @@ create_task(project="TRK", area="TRK/importer", parent="TRK-42",
 A task is filed with an area, `PROJECT/key`: without `area` the call is refused with
 `area_required`, and `details.areas` lists the project's active areas. The tracker never
 picks it, and a child does not take its parent's. Pick the area the work of the task is
-done in: read the titles in `get_project(key="PROJECT")`, open the candidates
-(`get_project(key="PROJECT/key")`) for their descriptions, and match them to
-the part of the work, not the first area of the list and not the one you used last. If the
+done in: read `list_areas(key="PROJECT")`: each row has the title and the description of the
+area, so one list is enough to match them to the part of the work, not the first area of the list and not the one you used last. If the
 work is in two areas, that is a reason to split it into two tasks, one per area. A project
 without a fitting area needs one first: `create_project` with the address `PROJECT/key`.
 `move_task` names an area of the target project in `area` for the same reason, and
@@ -462,7 +499,8 @@ Before closing, check:
 
 - every check of the task was run **as written**, or you know why it cannot be, and you
   have its evidence: the command and what it showed;
-- every remark in `get_task` has an outcome through `resolve` — `close_task` does not
+- every open remark (`features.open_remarks`; `read_entries(key="TRK-42", types=["remark"])`
+  lists them) has an outcome through `resolve` — `close_task` does not
   check them for you, e.g. `resolve(key="TRK-42", remark_no=14, outcome="fixed", body="Renamed the column; test added.")`;
 - the knowledge is in the project or area, not only in the case: what the task decided
   or learned that others follow is written, entries it made wrong are replaced (a task
