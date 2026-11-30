@@ -139,6 +139,11 @@ async def test_a_part_longer_than_its_limit_is_cut_and_named(
     assert summary["next_step"] == long_step[: SUMMARY_NEXT_STEP.hard]
     assert summary["cut"] == {"done": 5_000, "next_step": SUMMARY_NEXT_STEP.hard + 1}
     assert summary["remaining"] == PARTS["remaining"]
+    # Остаток обрезанной части читается целиком: `read_entries` отдаёт нагрузку как есть.
+    async with mcp_session(main_secret) as session:
+        read = await call(session, "read_entries", key=key, nos=[summary["no"]])
+    item = read["items"][0]
+    assert item["payload"]["done"] == long_done and "payload_truncated" not in item
 
 
 async def test_the_whole_task_is_collected_from_the_answer_and_the_calls_it_names(

@@ -127,7 +127,8 @@ def register(tools: Toolset) -> None:
           `state.discussions_after_card`, conclusions and answers of people among them.
 
         `state` is computed on read: last transition with its reason and the one latest
-        summary, whole, with its `no`; a part cut at its limit is named in `cut`. Bodies and the
+        summary, with its `no`; a part cut at its limit is named in `cut`, and
+        `read_entries(key, nos=[no])` gives it whole in `payload`. Bodies and the
         rest of the case come from `get_task_case(key, last=N)` and `read_entries`;
         `last_entries` lines are the rows `list_task_entries` gives.
         `transitions` lists the table's targets, not moves checked in advance: `transition`
