@@ -478,7 +478,7 @@ async def test_unopened_filter_and_bulk_delete_with_a_confirmed_count(
         assert len((await call(session, "list_files"))["items"]) == 3
         done = await call(session, "delete_files", expected_count=2, mime_type="image")
         assert done == {"deleted": 2}
-        tombstones = (await call(session, "list_files", include_deleted=True, mime_type="image"))
+        tombstones = await call(session, "list_files", include_deleted=True, mime_type="image")
         assert image["id"] in {item["id"] for item in tombstones["items"]}
         remaining = (await call(session, "list_files"))["items"]
         assert [item["id"] for item in remaining] == [doc["id"]]
