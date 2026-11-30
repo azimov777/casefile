@@ -347,7 +347,12 @@ simple("list_task_entries", key="TRK-1", limit=HEADING_PAGE_LIMIT)
 
 @case("get_task")
 async def _get_task(world: World) -> CallToolResult:
-    return await raw(world, "get_task", key=world.big_task, brief=False)
+    return await raw(world, "get_task", key=world.big_task)
+
+
+@case("get_task_brief")
+async def _get_task_brief(world: World) -> CallToolResult:
+    return await raw(world, "get_task_brief", key=world.big_task)
 
 
 @case("read_file")

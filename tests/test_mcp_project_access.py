@@ -136,7 +136,7 @@ async def test_except_agent_works_in_the_open_projects_as_before(
     async with mcp_session(except_closed) as session:
         projects = await call(session, "list_projects")
         found = await call(session, "search_tasks", query="")
-        read = await call(session, "get_task", key=open_key, brief=True)
+        read = await call(session, "get_task_brief", key=open_key)
         updated = await call(
             session, "update_task", key=open_key, changes={"title": "Открытая, правка"}
         )

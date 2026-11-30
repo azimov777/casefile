@@ -322,6 +322,6 @@ async def test_the_project_decisions_of_state_leave_area_decisions_out(
         project_decision = await call(
             session, "add_project_entry", key="TRK", type="decision", title="Решение проекта"
         )
-        state = (await call(session, "get_task", key=key, brief=True))["state"]
+        state = (await call(session, "get_task_brief", key=key))["state"]
 
     assert state["project_decisions_after_card"] == [f"TRK#{project_decision['no']}"]

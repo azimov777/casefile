@@ -226,16 +226,16 @@ async def test_the_entries_after_the_card_count_from_the_last_section_edit(
     async with mcp_session(task_secret) as session:
         asked = await call(session, "ask", key=key, addressees=["owner"], title=QUESTION)
         address = asked["discussion"]
-        before = await call(session, "get_task", key=key, brief=True)
+        before = await call(session, "get_task_brief", key=key)
         await call(session, "update_task", key=key, changes={"goal": "Новая цель"})
-        edited = await call(session, "get_task", key=key, brief=True)
+        edited = await call(session, "get_task_brief", key=key)
     noted = await auth_client.post(
         f"/api/v1/discussions/{address}/entries",
         json={"type": "note", "title": "Подумал ещё", "body": "Записка человека"},
     )
     assert noted.status_code == 201, noted.text
     async with mcp_session(task_secret) as session:
-        after = await call(session, "get_task", key=key, brief=True)
+        after = await call(session, "get_task_brief", key=key)
 
     assert noted.json()["data"]["no"] > asked["no"]
     assert before["state"]["discussions_after_card"] == 1
@@ -262,7 +262,7 @@ async def test_link_attaches_and_unlink_detaches_a_task(
         asked = await call(session, "ask", key=key, addressees=["owner"], title=QUESTION)
         address = asked["discussion"]
         attached = await call(session, "link", key=other_key, kind="attached", other=address)
-        held = await call(session, "get_task", key=other_key, brief=True)
+        held = await call(session, "get_task_brief", key=other_key)
         repeat = await refuse(session, "link", key=other_key, kind="attached", other=address)
         wrong_other = await refuse(session, "link", key=other_key, kind="attached", other=key)
         wrong_kind = await refuse(session, "link", key=other_key, kind="relates", other=address)
