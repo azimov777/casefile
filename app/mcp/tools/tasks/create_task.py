@@ -4,9 +4,10 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.domain import write_limits as limits
 from app.domain.links import LinkKind
-from app.domain.tasks import DEFAULT_PRIORITY, MAX_TITLE_LENGTH
-from app.mcp.arguments import IdempotencyKeyArg, ProjectKeyArg
+from app.domain.tasks import DEFAULT_PRIORITY, MAX_ASSIGNEE_LENGTH
+from app.mcp.arguments import IdempotencyKeyArg, ProjectKeyArg, text_field
 from app.mcp.enums import TaskPrioritySchema
 from app.mcp.idempotency import Once
 from app.mcp.tools.tasks.arguments import AreaArg, DecisionsArg, NotBeforeArg
@@ -30,18 +31,15 @@ ParentKeyArg = Annotated[
     ),
 ]
 
-TaskTitleArg = Annotated[
-    str, Field(description=f"Task title, one line; up to {MAX_TITLE_LENGTH} characters")
-]
+TaskTitleArg = Annotated[str, text_field("Task title, one line", limits.TASK_TITLE)]
 
 
 TaskDescriptionArg = Annotated[
     str,
-    Field(
-        description=(
-            "What happened and why it is a task. For a continuation of a closed task it "
-            "names the task the work grew from; the lineage itself is a `relates` link"
-        )
+    text_field(
+        "What happened and why it is a task. For a continuation of a closed task it "
+        "names the task the work grew from; the lineage itself is a `relates` link",
+        limits.TASK_DESCRIPTION,
     ),
 ]
 
@@ -49,14 +47,18 @@ AssigneeArg = Annotated[
     str | None,
     Field(
         description=(
-            "Participant name or temporary agent label. The tracker never sets or clears "
-            "it by itself; only a caller whose signature matches it moves the task into "
-            "`in_progress`"
-        )
+            "Participant name or temporary agent label, up to 64 characters. The tracker "
+            "never sets or clears it by itself; only a caller whose signature matches it "
+            "moves the task into `in_progress`"
+        ),
+        json_schema_extra={"maxLength": MAX_ASSIGNEE_LENGTH},
     ),
 ]
 
 PriorityArg = Annotated[TaskPrioritySchema, Field(description="Task priority")]
+
+
+CheckItem = Annotated[str, Field(json_schema_extra={"maxLength": limits.TASK_CHECK.soft})]
 
 
 class TaskSections(BaseModel):
@@ -64,18 +66,24 @@ class TaskSections(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    goal: str = Field(default="", description="Why the task exists and what will change")
-    context: str = Field(default="", description="What already exists and what the work relies on")
-    constraints: str = Field(
-        default="", description="What is out of scope and what stays unchanged"
+    goal: str = text_field("Why the task exists and what will change", limits.TASK_GOAL, default="")
+    context: str = text_field(
+        "What already exists and what the work relies on", limits.TASK_CONTEXT, default=""
     )
-    output: str = Field(default="", description="What exists once the task is done")
-    checks: list[str] = Field(
+    constraints: str = text_field(
+        "What is out of scope and what stays unchanged", limits.TASK_CONSTRAINTS, default=""
+    )
+    output: str = text_field("What exists once the task is done", limits.TASK_OUTPUT, default="")
+    checks: list[CheckItem] = Field(
         default_factory=list,
         description=(
             "Review checks in order, numbered from 1; each names what is run and the "
-            "expected result"
+            f"expected result. Up to {limits.MAX_TASK_CHECKS} checks "
+            f"(`too_many`), each up to {limits.TASK_CHECK.soft} characters and all together "
+            f"up to {limits.TASK_CHECKS_TOTAL.soft}, 10 % more is filed and flagged "
+            "`over_limit`, longer is refused (`too_long`)"
         ),
+        json_schema_extra={"maxItems": limits.MAX_TASK_CHECKS},
     )
 
 
@@ -136,6 +144,21 @@ def register(tools: Toolset) -> None:
             resolved_project = await projects_service.get_project(session, project)
             parent_task = None if parent is None else await tasks_service.get_task(session, parent)
             parts = sections or TaskSections()
+            check = limits.WriteLimits()
+            check.text("title", title, limits.TASK_TITLE)
+            check.text("description", description, limits.TASK_DESCRIPTION)
+            check.text("sections.goal", parts.goal, limits.TASK_GOAL)
+            check.text("sections.context", parts.context, limits.TASK_CONTEXT)
+            check.text("sections.constraints", parts.constraints, limits.TASK_CONSTRAINTS)
+            check.text("sections.output", parts.output, limits.TASK_OUTPUT)
+            check.count("sections.checks", len(parts.checks), limits.MAX_TASK_CHECKS)
+            check.texts("sections.checks", parts.checks, limits.TASK_CHECK)
+            check.text(
+                "sections.checks",
+                "".join(item.strip() for item in parts.checks),
+                limits.TASK_CHECKS_TOTAL,
+            )
+            marks = check.finish(key=resolved_project.key)
 
             async def create() -> MutationView:
                 task = await tasks_service.create_task(
@@ -178,6 +201,7 @@ def register(tools: Toolset) -> None:
                 return mutation(
                     TaskMutation(task=task, entries=tuple(item.no for item in filed)),
                     parent_entry=parent_entry,
+                    over_limit=marks,
                 )
 
             return await Once.of(create_task, session, actor, idempotency_key).run(

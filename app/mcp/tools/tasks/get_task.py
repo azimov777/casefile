@@ -4,12 +4,14 @@
 список даёт `list_task_links`; опись дела — строками из `app/mcp/tools/case/views.py`.
 """
 
+from collections.abc import Mapping
 from typing import Annotated
 
 import pydantic_core
 from mcp_types import CallToolResult, TextContent
 from pydantic import BaseModel, Field
 
+from app.db.models.entry import Entry
 from app.domain.links import LinkKind
 from app.mcp.arguments import TaskKeyArg
 from app.mcp.enums import DecisionStatusSchema, TaskStatusSchema
@@ -17,6 +19,7 @@ from app.mcp.tools.case.views import EntryView, HeadingView, entry, heading
 from app.mcp.tools.tasks.state import TaskBriefCardView, TaskStateView, task_state
 from app.mcp.tools.tasks.views import FeaturesView, TaskView, features, task
 from app.mcp.toolset import READ_ONLY, Toolset
+from app.services import case as case_service
 from app.services import tasks as tasks_service
 from app.services.decisions import CitedDecision, DecisionRef
 from app.services.discussions import TaskDiscussion
@@ -112,7 +115,9 @@ class TaskDiscussionView(BaseModel):
     conclusion: EntryView | None = Field(description="Latest conclusion")
 
 
-def task_discussion(value: TaskDiscussion) -> TaskDiscussionView:
+def task_discussion(
+    value: TaskDiscussion, titles: Mapping[str, str] | None = None
+) -> TaskDiscussionView:
     """Обсуждение в пакете преемника — тот же набор полей, что `TaskDiscussionRead` в REST."""
     address = value.discussion.address
     return TaskDiscussionView(
@@ -120,10 +125,12 @@ def task_discussion(value: TaskDiscussion) -> TaskDiscussionView:
         title=value.discussion.title,
         status=value.discussion.status.value,
         turn=None if value.turn is None else value.turn.value,
-        open_questions=[entry(item, discussion=address) for item in value.open_questions],
+        open_questions=[
+            entry(item, discussion=address, titles=titles) for item in value.open_questions
+        ],
         conclusion=None
         if value.conclusion is None
-        else entry(value.conclusion, discussion=address),
+        else entry(value.conclusion, discussion=address, titles=titles),
     )
 
 
@@ -161,7 +168,7 @@ class TaskPackageView(BaseModel):
     index: list[HeadingView] = Field(default=None)  # type: ignore[assignment]
 
 
-def task_package(package: TaskPackage) -> TaskPackageView:
+def task_package(package: TaskPackage, titles: Mapping[str, str] | None = None) -> TaskPackageView:
     """Пакет преемника: всё, что нужно агенту с чистым контекстом, одним вызовом.
 
     Совпадает с `GET /api/v1/tasks/{key}` поле в поле, и это проверяется тестом. Не
@@ -176,10 +183,12 @@ def task_package(package: TaskPackage) -> TaskPackageView:
         relations=relations(package),
         decisions=[cited_decision(item) for item in package.decisions],
         features=features(package.features),
-        summary=None if package.summary is None else entry(package.summary, task_key=key),
-        questions=[entry(question, task_key=key) for question in package.questions],
-        remarks=[entry(remark, task_key=key) for remark in package.remarks],
-        discussions=[task_discussion(item) for item in package.discussions],
+        summary=None
+        if package.summary is None
+        else entry(package.summary, task_key=key, titles=titles),
+        questions=[entry(question, task_key=key, titles=titles) for question in package.questions],
+        remarks=[entry(remark, task_key=key, titles=titles) for remark in package.remarks],
+        discussions=[task_discussion(item, titles) for item in package.discussions],
         transitions=list(package.transitions),
         index=[heading(item) for item in package.index],
     )
@@ -218,6 +227,18 @@ def brief_package(package: TaskPackage) -> CallToolResult:
     )
 
 
+def package_entries(package: TaskPackage) -> list[Entry]:
+    """Записи, которые пакет отдаёт целиком: у их ссылок берутся названия целей."""
+    found = [*package.questions, *package.remarks]
+    if package.summary is not None:
+        found.append(package.summary)
+    for discussion in package.discussions:
+        found.extend(discussion.open_questions)
+        if discussion.conclusion is not None:
+            found.append(discussion.conclusion)
+    return found
+
+
 BriefArg = Annotated[
     bool,
     Field(description="`true`: `state`, a short header, `parent`, `features`, `transitions` only"),
@@ -247,6 +268,8 @@ def register(tools: Toolset) -> None:
         `relates`, named by this task's role. `list_task_links` lists them one line each;
         the parent's goal, summary and decisions are in the parent's own `get_task`.
 
+        Each `refs` item of its entries has the target's `title`.
+
         The summary covers the case up to its own `no`; entries with a greater `no` are
         returned by `read_entries` with `after_no`. The index carries titles only, and
         entry bodies come from `read_entries`.
@@ -266,4 +289,7 @@ def register(tools: Toolset) -> None:
             package = await tasks_service.read_task_package(session, key, actor=actor)
             if brief:
                 return brief_package(package)  # type: ignore[return-value]
-            return task_package(package)
+            return task_package(
+                package,
+                await case_service.entry_ref_titles(session, package_entries(package), actor=actor),
+            )

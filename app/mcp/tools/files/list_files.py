@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from app.domain.files import FileSort
+from app.domain.write_limits import FILE_FILTER
 from app.mcp.arguments import CursorArg, LimitArg
 from app.mcp.tools.files.views import FileCardView, file_card
 from app.mcp.toolset import READ_ONLY, Toolset
@@ -20,10 +21,22 @@ ProjectFilterArg = Annotated[
         )
     ),
 ]
-QueryArg = Annotated[str | None, Field(description="Only names containing this text, any case")]
+QueryArg = Annotated[
+    str | None,
+    Field(
+        description="Only names containing this text, any case; up to 255 characters",
+        json_schema_extra={"maxLength": FILE_FILTER.soft},
+    ),
+]
 TypeFilterArg = Annotated[
     str | None,
-    Field(description="Only this media type, or a family: `image/png`, `image` or `image/*`"),
+    Field(
+        description=(
+            "Only this media type, or a family: `image/png`, `image` or `image/*`; up to "
+            "255 characters"
+        ),
+        json_schema_extra={"maxLength": FILE_FILTER.soft},
+    ),
 ]
 UnopenedArg = Annotated[
     bool,

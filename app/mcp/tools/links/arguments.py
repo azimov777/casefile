@@ -5,6 +5,8 @@ from typing import Annotated
 
 from pydantic import Field
 
+from app.domain import write_limits as limits
+from app.mcp.arguments import text_field
 from app.mcp.enums import LinkToolKindSchema
 
 LinkKeyArg = Annotated[
@@ -38,10 +40,9 @@ OtherTaskKeyArg = Annotated[
 
 ReasonArg = Annotated[
     str | None,
-    Field(
-        description=(
-            "Why whoever works in the area `key` also reads the area `other`: one phrase, "
-            "up to 200 characters. Required with `see_also`, refused for a task"
-        )
+    text_field(
+        "Why whoever works in the area `key` also reads the area `other`: one phrase. "
+        "Required with `see_also`, refused for a task",
+        limits.SEE_ALSO_REASON,
     ),
 ]

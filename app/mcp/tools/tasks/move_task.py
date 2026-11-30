@@ -8,12 +8,16 @@ SDK заворачивает объединение в `{"result": ...}` (`func_
 и одиночный ответ сменил бы форму у всех прежних вызовов.
 """
 
+from collections.abc import Iterable
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
+from app.domain import write_limits as limits
 from app.domain.tasks import MAX_MOVE_KEYS
+from app.mcp.arguments import text_field
 from app.mcp.toolset import FILING, Toolset
+from app.mcp.views import OverLimitMarked, over_limit_views
 from app.services import projects as projects_service
 from app.services import tasks as tasks_service
 from app.services.tasks import (
@@ -64,11 +68,10 @@ MoveAreaArg = Annotated[
 
 MoveReasonArg = Annotated[
     str,
-    Field(
-        description=(
-            "Why the task moves; a blank one is refused with `task_move_reason_required`. "
-            "Filed in the `moved` entry of the task's case"
-        )
+    text_field(
+        "Why the task moves; a blank one is refused with `task_move_reason_required`. "
+        "Filed in the `moved` entry of the task's case",
+        limits.REASON,
     ),
 ]
 
@@ -109,7 +112,7 @@ MoveResultView = Annotated[MovedView | AlreadyView | RefusedView, Field(discrimi
 # одиночный ответ обязан остаться прежним поле в поле, а `null` вместо «поля нет»
 # сменил бы его. Схему это не портит — приём и довод те же, что у `FoundTaskView`
 # (`search_tasks.py`).
-class MoveView(BaseModel):
+class MoveView(OverLimitMarked):
     """A key as a string: the task after the move, by the entry that records it; the
     card in full is returned by `get_task`. A list of keys: `results` alone.
     """
@@ -128,19 +131,27 @@ class MoveView(BaseModel):
 
     @model_serializer(mode="wrap")
     def _only_what_was_set(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Оставляет в ответе только заданные поля: форма ответа — по форме `key`."""
-        return {
+        """Оставляет в ответе только заданные поля: форма ответа — по форме `key`.
+
+        Пометка `over_limit` идёт последней и только непустая.
+        """
+        dumped = {
             name: value for name, value in handler(self).items() if name in self.model_fields_set
         }
+        marks = dumped.pop("over_limit", None)
+        if marks:
+            dumped["over_limit"] = marks
+        return dumped
 
 
-def move(value: TaskMove) -> MoveView:
+def move(value: TaskMove, *, over_limit: Iterable[limits.OverLimit] = ()) -> MoveView:
     """Ответ `move_task` по одному ключу: новый ключ, прежние ключи, версия и номер `moved`."""
     return MoveView(
         key=value.task.key,
         previous_keys=list(value.task.previous_keys),
         version=value.task.version,
         no=value.entry.no,
+        over_limit=over_limit_views(over_limit),
     )
 
 
@@ -203,14 +214,20 @@ def register(tools: Toolset) -> None:
         any move.
         """
         async with runtime.call() as (session, actor):
+            check = limits.WriteLimits()
+            check.text("reason", reason, limits.REASON)
+            marks = check.finish(key=project)
             if not isinstance(key, str):
                 outcomes = await tasks_service.move_tasks(
                     session, key, actor=actor, project_key=project, reason=reason, area=area
                 )
-                return MoveView(results=[move_result(item) for item in outcomes])
+                return MoveView(
+                    results=[move_result(item) for item in outcomes],
+                    over_limit=over_limit_views(marks),
+                )
             task = await tasks_service.get_task(session, key)
             target = await projects_service.get_project(session, project)
             moved = await tasks_service.move_task(
                 session, task, actor=actor, project=target, reason=reason, area=area
             )
-            return move(moved)
+            return move(moved, over_limit=marks)

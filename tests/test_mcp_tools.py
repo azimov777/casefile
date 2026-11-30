@@ -1451,7 +1451,7 @@ async def test_filing_an_entry_returns_only_what_the_agent_did_not_send(
     entry = stored["items"][0]
     assert entry["body"] == body
     assert entry["title"] == "Номер выдаётся до валидации"
-    assert entry["refs"] == [task.key]
+    assert entry["refs"] == [{"ref": task.key, "title": task.title}]
 
 
 async def test_the_short_answer_carries_the_next_move(

@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain import write_limits as limits
 from app.domain.areas import is_area_address
 from app.domain.errors import InvalidLinkKindError, LinkReasonNotAllowedError
 from app.domain.links import LinkKind
@@ -14,8 +15,9 @@ from app.mcp.arguments import IdempotencyKeyArg
 from app.mcp.enums import LinkToolKind
 from app.mcp.idempotency import Once
 from app.mcp.tools.links.arguments import LinkKeyArg, LinkKindArg, OtherTaskKeyArg, ReasonArg
-from app.mcp.tools.links.views import LinkFilingView
+from app.mcp.tools.links.views import LinkAddedView
 from app.mcp.toolset import FILING, Toolset
+from app.mcp.views import over_limit_views
 from app.services import area_links as area_links_service
 from app.services import areas as areas_service
 from app.services import case as case_service
@@ -36,7 +38,7 @@ def register(tools: Toolset) -> None:
         other: OtherTaskKeyArg,
         reason: ReasonArg = None,
         idempotency_key: IdempotencyKeyArg = None,
-    ) -> LinkFilingView:
+    ) -> LinkAddedView:
         """Links two tasks and files `link_added` in both cases.
 
         `kind` is the role of `key`: `blocks` means `key` blocks `other`, and the card
@@ -85,20 +87,20 @@ def register(tools: Toolset) -> None:
             if kind is LinkToolKind.ATTACHED:
                 discussion = await discussions_service.get_discussion(session, other)
 
-                async def attach() -> LinkFilingView:
+                async def attach() -> LinkAddedView:
                     await discussions_service.attach_task(session, discussion, task, actor=actor)
                     entry = await case_service.latest_entry_no(session, task, actor=actor)
                     other_entry = await case_service.latest_discussion_entry_no(session, discussion)
-                    return LinkFilingView(key=task.key, entry=entry, other_entry=other_entry)
+                    return LinkAddedView(key=task.key, entry=entry, other_entry=other_entry)
 
                 return await Once.of(link, session, actor, idempotency_key).run(
-                    result=LinkFilingView,
+                    result=LinkAddedView,
                     request={"task": task.key, "kind": kind, "other": discussion.address},
                     build=attach,
                 )
             other_task = await tasks_service.get_task(session, other)
 
-            async def add() -> LinkFilingView:
+            async def add() -> LinkAddedView:
                 await links_service.add_link(
                     session, task, other_task, actor=actor, kind=LinkKind(kind)
                 )
@@ -107,10 +109,10 @@ def register(tools: Toolset) -> None:
                 # запись каждого дела — только что подшитый `link_added`.
                 entry = await case_service.latest_entry_no(session, task, actor=actor)
                 other_entry = await case_service.latest_entry_no(session, other_task, actor=actor)
-                return LinkFilingView(key=task.key, entry=entry, other_entry=other_entry)
+                return LinkAddedView(key=task.key, entry=entry, other_entry=other_entry)
 
             return await Once.of(link, session, actor, idempotency_key).run(
-                result=LinkFilingView,
+                result=LinkAddedView,
                 request={"task": task.key, "kind": kind, "other": other_task.key},
                 build=add,
             )
@@ -125,7 +127,7 @@ async def _link_areas(
     kind: LinkToolKind,
     other: str,
     reason: str | None,
-) -> LinkFilingView:
+) -> LinkAddedView:
     """`link` двух областей: вид только `see_also`, причина обязательна."""
     if kind is not LinkToolKind.SEE_ALSO:
         raise InvalidLinkKindError(
@@ -133,15 +135,20 @@ async def _link_areas(
         )
     source = await areas_service.get_area(session, key)
     target = await areas_service.get_area(session, other)
+    check = limits.WriteLimits()
+    check.text("reason", reason, limits.SEE_ALSO_REASON)
+    marks = over_limit_views(check.finish(key=source.address))
 
-    async def add() -> LinkFilingView:
+    async def add() -> LinkAddedView:
         await area_links_service.add_area_link(session, source, target, actor=actor, reason=reason)
         entry = await case_service.latest_area_entry_no(session, source)
         other_entry = await case_service.latest_area_entry_no(session, target)
-        return LinkFilingView(key=source.address, entry=entry, other_entry=other_entry)
+        return LinkAddedView(
+            key=source.address, entry=entry, other_entry=other_entry, over_limit=marks
+        )
 
     return await Once.of(tool, session, actor, idempotency_key).run(
-        result=LinkFilingView,
+        result=LinkAddedView,
         request={
             "area": source.address,
             "kind": kind,

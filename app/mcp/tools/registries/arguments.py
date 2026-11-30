@@ -7,13 +7,14 @@ from typing import Annotated
 
 from pydantic import Field
 
+from app.domain import write_limits as limits
+from app.mcp.arguments import text_field
+
 ParticipantDescriptionArg = Annotated[
     str,
-    Field(
-        description=(
-            "Who the participant is: all that a reader of a case learns about the author "
-            "of an entry"
-        )
+    text_field(
+        "Who the participant is: all that a reader of a case learns about the author of an entry",
+        limits.PARTICIPANT_DESCRIPTION,
     ),
 ]
 
@@ -21,19 +22,19 @@ AttributeNameArg = Annotated[
     str,
     Field(
         description=(
-            "Attribute name: Latin letters, digits, `_` and `-`, at most 64 characters "
+            "Attribute name: Latin letters, digits, `_` and `-`, up to 64 characters "
             "(`invalid_attribute_name` otherwise). Matching ignores case"
-        )
+        ),
+        json_schema_extra={"maxLength": 64},
     ),
 ]
 
 ProjectReasonArg = Annotated[
     str,
-    Field(
-        description=(
-            "Why it is archived or restored; a blank one is refused with "
-            "`project_reason_required` or `area_reason_required`. Filed in the "
-            "`archived` or `restored` entry of its case"
-        )
+    text_field(
+        "Why it is archived or restored; a blank one is refused with "
+        "`project_reason_required` or `area_reason_required`. Filed in the "
+        "`archived` or `restored` entry of its case",
+        limits.REASON,
     ),
 ]
