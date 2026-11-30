@@ -51,7 +51,7 @@ def register(tools: Toolset) -> None:
         """Lists the installation's projects, one page at a time: key, title and archive
         time. A project the owner has closed to the agent is left out; asked for by key it is
         refused with `project_not_allowed`. A project's description is returned by
-        `get_project`.
+        `get_project`. The page size tops out at 200 projects.
         """
         async with runtime.call() as (session, actor):
             listed = await projects_service.list_projects(

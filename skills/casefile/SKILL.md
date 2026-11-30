@@ -39,20 +39,11 @@ in `last_entries` (no bodies); the case itself is read as below:
 - the list of the whole case, a row per entry without bodies, by pages with the total —
   `list_task_entries(key="TRK-42")`; `open=true` keeps unresolved remarks and unanswered questions;
 - the case as a run of entries under a short header (the latest summary cut to its next step and
-  blockers) — `get_task_case(key="TRK-42")`, from the oldest entry to the newest, page by page
-  with `next_cursor`; one window for every case and list: `order="desc"` starts from the newest,
-  `page="last"` starts at the end (with `limit=10` it is the latest ten), `query` selects entries
-  in the language of `search_tasks` over `type`, `author`, `no`, `at` and `text`
-  (`query='type: decision and at: >= "2026-11-30T00:00:00Z"'`), `limit` is the most entries on
-  a page; the answer counts `total`, `shown`, `before` and `after`, and `prev_cursor` goes back
-  (send the same `query` and `order` with a cursor);
-  by type or number — `read_entries`;
+  blockers), from the oldest entry to the newest, page by page — `get_task_case(key="TRK-42")`;
+  selecting entries (`query`), the order, the last page, `limit`, cursors and what a cut body
+  means are in the skill `casefile-search`; by type or number — `read_entries`;
 - entries newer than the summary — `read_entries(key="TRK-42", after_no=<state.last_summary.no>)`;
 - decisions and attempts, failed ones included — `read_entries(key="TRK-42", types=["decision", "attempt"])`;
-- a page of entries may hold fewer than `limit` of them, and only `next_cursor: null` ends the
-  list; an entry with `body_truncated` has a longer stored body of `body_length` characters —
-  read the rest with `read_entries(key="TRK-42", nos=[<no>], body_from=<characters read>)`
-  (`read_project_entries` for a project, area or discussion);
 - if there is a `parent`: its summary and its decisions bind this task —
   `get_task(key="TRK-40")` (`get_task_brief` only shows where a task stands, not its work), `read_entries(key="TRK-40", types=["decision"])`;
 - `relations` of `get_task` counts the other links (children, `blocks`, `blocked_by`,
@@ -67,10 +58,11 @@ in `last_entries` (no bodies); the case itself is read as below:
     `ref` and `title`); `search_tasks(decision=["TRK#15"])` lists the tasks done under a
     decision. They are not all that binds the work: read the knowledge of the project, as
     below;
-  - open questions `features.open_questions` and remarks without a resolution
-    `features.open_remarks`: `list_task_entries(key="TRK-42", open=true)` lists the rows, a
-    question of a discussion is read in its case, the remark with its body by
-    `read_entries(key="TRK-42", types=["remark"])`;
+  - open questions `features.open_questions` live in discussions:
+    `list_discussions(task="TRK-42")` names each with its `open_questions`, a question is read by
+    `read_project_entries(key="TRK~7", types=["question", "answer"])`; remarks without a
+    resolution `features.open_remarks`: `list_task_entries(key="TRK-42", open=true)` lists the
+    rows, the remark with its body by `read_entries(key="TRK-42", types=["remark"])`;
   - the discussions: `discussion_count`; the conclusions of a task's discussions set its work
     with the sections, so read `list_discussions(task="TRK-42")` (address `TRK~7`, title,
     status, whose turn it is, unanswered questions and the latest `conclusion` with its `no`
@@ -87,10 +79,10 @@ in `last_entries` (no bodies); the case itself is read as below:
 - a reference like `TRK-7#12` in the text is an entry — `read_entries(key="TRK-7", nos=[12])`;
   `TRK~7#3` is an entry of a discussion — `read_project_entries(key="TRK~7", nos=[3])`.
 - a case of a project, an area or a discussion as a run of entries, the way `get_task_case`
-  reads a task's: `get_discussion_case(key="TRK~7")` from the first entry to the last, page by
-  page with `next_cursor`; `get_project_case(key="TRK")` and `get_area_case(key="TRK/importer")`
-  take the same window. A decision or finding shows its `status`. Entries by type, number, status
-  or text — `read_project_entries`.
+  reads a task's: `get_discussion_case(key="TRK~7")`, `get_project_case(key="TRK")`,
+  `get_area_case(key="TRK/importer")`; a decision or finding shows its `status`. Entries by
+  type, number, status or text — `read_project_entries`. Finding tasks and picking entries with
+  `query` is the skill `casefile-search`.
 
 **Read the knowledge of the project.** What the work must follow is kept in cases of two
 kinds: the case of the project (rules and facts of the whole project) and the case of each

@@ -192,7 +192,11 @@ def test_there_is_one_skills_directory_for_the_plugin_and_the_server() -> None:
     assert SKILLS_DIR.samefile(repository / "skills")
     found = SKILLS_DIR.glob("*/SKILL.md")
     manifests = sorted(path.relative_to(repository).as_posix() for path in found)
-    assert manifests == ["skills/casefile-setup/SKILL.md", "skills/casefile/SKILL.md"]
+    assert manifests == [
+        "skills/casefile-search/SKILL.md",
+        "skills/casefile-setup/SKILL.md",
+        "skills/casefile/SKILL.md",
+    ]
 
 
 def test_a_skill_over_the_sep_limits_is_refused_at_load(tmp_path: Path) -> None:

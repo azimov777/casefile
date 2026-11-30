@@ -28,8 +28,8 @@ def register(tools: Toolset) -> None:
     ) -> CountedPageView[AttributeView]:
         """Lists the current attribute values of a project or an area by pages, ordered by
         name ignoring case: name and value of each. A page stops short of `limit` when
-        the values fill it. The history of one attribute is `read_project_entries` with
-        `attribute`.
+        the values fill it; 200 attributes is the most a page holds. The history of one attribute
+        is `read_project_entries` with `attribute`.
         """
         async with runtime.call() as (session, actor):
             found = await areas_service.get_owner(session, key)

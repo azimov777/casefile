@@ -498,8 +498,8 @@ def register(tools: Toolset) -> None:
         the search names it with `=` or `in`: its project in `project`, the task itself in
         `key`, its parent in `parent` or a root of its subtree in `under`. Rows are
         ordered by `sort`, latest touched first (`-changed_at`) when it is left out. A page
-        may hold fewer rows than `limit`: it ends before the row that would overflow the
-        response, and only `next_cursor: null` ends the walk. A long text is cut at the
+        holds up to 200 rows and may hold fewer than `limit`: it ends before the row that would
+        overflow the response, and only `next_cursor: null` ends the walk. A long text is cut at the
         installation limit or the field's write limit, whichever is smaller, and a cut field
         carries `<field>_length`, its full length: a text without it is whole, a cut one is
         read in full by `get_task`, which also gives the case and the count of links. A closed

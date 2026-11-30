@@ -56,7 +56,7 @@ from typing import Annotated
 from pydantic import Field
 from pydantic.fields import FieldInfo
 
-from app.db.pagination import MAX_PAGE_SIZE, MIN_PAGE_SIZE
+from app.db.pagination import MIN_PAGE_SIZE
 from app.domain.idempotency import KEY_TTL
 from app.domain.write_limits import TextLimit
 
@@ -161,7 +161,8 @@ LimitArg = Annotated[
     int | None,
     Field(
         description=(
-            f"Page size, from {MIN_PAGE_SIZE} to {MAX_PAGE_SIZE}. "
+            f"Page size, from {MIN_PAGE_SIZE} up to the maximum this tool names in its "
+            "description; more is refused with `invalid_page_size` and `max` in `details`. "
             "Without a value, the installation's default page size"
         )
     ),
