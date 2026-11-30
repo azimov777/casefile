@@ -24,7 +24,7 @@ import base64
 import binascii
 import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -265,3 +265,31 @@ async def paginate[ModelT: BaseModel](
     page = rows[:size]
     last = page[-1]
     return Page(items=page, next_cursor=encode_cursor(last.created_at, last.id))
+
+
+def page_of_sorted[ItemT](
+    items: Sequence[ItemT],
+    *,
+    key_of: Callable[[ItemT], str],
+    id_of: Callable[[ItemT], uuid.UUID],
+    limit: int,
+    cursor: str | None,
+) -> Page[ItemT]:
+    """Страница списка, уже загруженного целиком: порядок по строковому ключу `key_of`.
+
+    Для коллекций, которых мало и которые фильтруются в Python (области проекта,
+    связи области, доступ к проекту цели): страница берёт элементы со строго большим
+    ключом, чем в курсоре, и порядок ключей задаёт сам Python, а не сортировка базы.
+    `total` — число элементов всего списка.
+    """
+    ordered = sorted(items, key=key_of)
+    if cursor is not None:
+        values, _ = decode_sort_cursor(cursor, arity=1)
+        ordered = [item for item in ordered if key_of(item) > values[0]]
+    shown = ordered[:limit]
+    more = len(ordered) > limit
+    return Page(
+        items=shown,
+        next_cursor=encode_sort_cursor([key_of(shown[-1])], id_of(shown[-1])) if more else None,
+        total=len(items),
+    )

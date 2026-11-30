@@ -35,6 +35,7 @@ from app.db.locks import lock_changes
 from app.db.models.area import Area
 from app.db.models.area_link import AreaLink
 from app.db.models.author import created_by_columns
+from app.db.pagination import Page, page_of_sorted
 from app.db.project_scope import access_of
 from app.db.repositories import AreaLinkRepository
 from app.domain.area_links import (
@@ -59,6 +60,17 @@ async def list_see_also(session: AsyncSession, area: Area) -> list[AreaLink]:
     access = access_of(session)
     links = await AreaLinkRepository(session).list_outgoing(area.id)
     return [link for link in links if is_open(access, link.target.project_id)]
+
+
+async def list_see_also_page(
+    session: AsyncSession, area: Area, *, limit: int, cursor: str | None = None
+) -> Page[AreaLink]:
+    """Страница исходящих связей области по адресу цели и их число (`total`)."""
+    links = await list_see_also(session, area)
+    return page_of_sorted(
+        links, key_of=lambda link: link.target.address, id_of=lambda link: link.id,
+        limit=limit, cursor=cursor,
+    )
 
 
 async def list_see_also_from(session: AsyncSession, area: Area) -> list[AreaLink]:

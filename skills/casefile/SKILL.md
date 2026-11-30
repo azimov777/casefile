@@ -88,13 +88,12 @@ a rule that was replaced. Read them every time you enter a task, a small one too
    with the same call, `get_project(key="TRK/importer")`: decisions in force bind the work
    in that area, findings in force are what is known about it. A task from before areas
    were required may have none; then read the area whose description fits the work.
-3. The other parts the work touches. Read the list of areas from step 1 by title; where
-   the title does not settle it, open the area with the same call and read its
-   description. For every part the goal or the output mentions
+3. The other parts the work touches. Read `list_areas(key="TRK")`: every row carries the
+   area's title and description. For every part the goal or the output mentions
    besides the task's own area, read its area the same way. Do not read all of them, and
    do not stop at the task's own: a task that changes the importer and the schema binds
    `TRK/importer` and `TRK/schema` alike.
-   Your area's `see_also` in `get_project` names the areas its readers also read, each
+   `list_see_also(key="TRK/importer")` names the areas readers of your area also read, each
    with a reason: open the ones whose reason fits your work, titles first.
 4. Titles first, bodies only of the entries you need. `get_project` gives titles and
    addresses, not bodies. Pick the entries whose title is about your work and read just
@@ -444,9 +443,8 @@ create_task(project="TRK", area="TRK/importer", parent="TRK-42",
 A task is filed with an area, `PROJECT/key`: without `area` the call is refused with
 `area_required`, and `details.areas` lists the project's active areas. The tracker never
 picks it, and a child does not take its parent's. Pick the area the work of the task is
-done in: read the titles in `get_project(key="PROJECT")`, open the candidates
-(`get_project(key="PROJECT/key")`) for their descriptions, and match them to
-the part of the work, not the first area of the list and not the one you used last. If the
+done in: read `list_areas(key="PROJECT")`: each row has the title and the description of the
+area, so one list is enough to match them to the part of the work, not the first area of the list and not the one you used last. If the
 work is in two areas, that is a reason to split it into two tasks, one per area. A project
 without a fitting area needs one first: `create_project` with the address `PROJECT/key`.
 `move_task` names an area of the target project in `area` for the same reason, and

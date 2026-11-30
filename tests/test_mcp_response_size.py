@@ -32,6 +32,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.project import Project
 from app.domain.authors import Author, AuthorKind
+from app.domain.area_links import MAX_AREA_LINK_REASON_LENGTH
+from app.domain.areas import MAX_AREA_DESCRIPTION_LENGTH
 from app.domain.case import HEADING_PAGE_LIMIT
 from app.domain.write_limits import (
     CONCLUSION_DECIDED,
@@ -56,6 +58,8 @@ from app.domain.write_limits import (
 )
 from app.mcp.response_size import RESPONSE_LIMIT, response_length
 from app.mcp.tools.discussions.list_discussions import MAX_DISCUSSIONS_PAGE
+from app.mcp.tools.links.list_see_also import MAX_SEE_ALSO_PAGE
+from app.mcp.tools.registries.list_areas import MAX_AREAS_PAGE
 from app.services import areas as areas_service
 from app.services import files as files_service
 from app.services import installation_settings as settings_service
@@ -90,7 +94,12 @@ def big(size: int, word: str = "данные ") -> str:
 
 DECISIONS = 300
 ATTRIBUTES = 50
-AREAS = 30
+AREAS = 66  # больше наибольшей страницы `list_areas` (46) и числа связей страницы (64)
+
+
+def area_key(number: int) -> str:
+    """Ключ области наибольшей длины (`MAX_AREA_KEY_LENGTH`, 32): адрес идёт в каждой строке."""
+    return f"area-{number:02d}-".ljust(32, "x")
 BULK_TASKS = 250
 ENTRIES = 300
 CHILDREN = 100
@@ -177,9 +186,9 @@ async def prepare(db_session: AsyncSession, actor: Actor) -> list[str]:
         await areas_service.create_area(
             db_session,
             actor=actor,
-            address=f"TRK/area-{number:02d}",
-            title=big(100, f"Область {number} "),
-            description=big(300),
+            address=f"TRK/{area_key(number)}",
+            title=big(255, f"Область {number} "),
+            description=big(MAX_AREA_DESCRIPTION_LENGTH),
         )
     await areas_service.create_area(db_session, actor=actor, address="TRK/spare", title="Запас")
     file_ids: list[str] = []
@@ -265,6 +274,23 @@ async def build(session: ClientSession, world: World) -> None:
         )
     for other in world.bulk[:LINKS]:
         await call(session, "link", key=big_task, kind="relates", other=other)
+    # Связи области: из первой во все остальные, причина на пределе; последняя область — в архив.
+    source = f"TRK/{area_key(0)}"
+    for target in [f"TRK/{area_key(n)}" for n in range(1, AREAS)] + ["TRK/spare"]:
+        await call(
+            session,
+            "link",
+            key=source,
+            kind="see_also",
+            other=target,
+            reason=big(MAX_AREA_LINK_REASON_LENGTH),
+        )
+    await call(
+        session,
+        "archive_project",
+        key=f"TRK/{area_key(AREAS - 1)}",
+        reason="Архив для замера",
+    )
     for number in range(DISCUSSIONS):
         await call(
             session,
@@ -338,6 +364,8 @@ simple("wait_journal", project="TRK", after=0, limit=200, timeout=0)
 simple("list_discussions", project="TRK", limit=MAX_DISCUSSIONS_PAGE)
 simple("list_files", project="TRK", limit=200)
 simple("list_task_links", key="TRK-1", limit=97)
+simple("list_areas", key="TRK", include_archived=True, limit=MAX_AREAS_PAGE)
+simple("list_see_also", key=f"TRK/{area_key(0)}", limit=MAX_SEE_ALSO_PAGE)
 simple("list_task_decisions", key="TRK-1")
 simple("list_task_entries", key="TRK-1", limit=HEADING_PAGE_LIMIT)
 
