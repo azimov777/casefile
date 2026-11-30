@@ -337,11 +337,7 @@ async def list_headings(
     одним запросом на страницу, после того как ключи закрытых проектов замаскированы:
     у закрытого адресата названия нет.
     """
-    size = resolve_limit(limit)
-    if size > HEADING_PAGE_LIMIT:
-        raise InvalidPageSizeError(
-            details={"limit": size, "min": MIN_PAGE_SIZE, "max": HEADING_PAGE_LIMIT}
-        )
+    size = _heading_page_size(limit)
     page = await EntryRepository(session).heading_page(
         task.id,
         types=types,
@@ -350,10 +346,30 @@ async def list_headings(
         limit=size,
         cursor=cursor,
     )
-    headings = await closed_refs.mask_headings(session, page.items, actor.project_access)
+    rows = await _heading_rows(session, page.items, actor=actor)
+    return HeadingPage(items=rows, next_cursor=page.next_cursor, total=page.total)
+
+
+def _heading_page_size(limit: int | None) -> int:
+    """Размер страницы описи: не больше `HEADING_PAGE_LIMIT`, больший отказывается так же,
+    как выход за границы общей пагинации."""
+    size = resolve_limit(limit)
+    if size > HEADING_PAGE_LIMIT:
+        raise InvalidPageSizeError(
+            details={"limit": size, "min": MIN_PAGE_SIZE, "max": HEADING_PAGE_LIMIT}
+        )
+    return size
+
+
+async def _heading_rows(
+    session: AsyncSession, items: Sequence[EntryHeading], *, actor: Actor
+) -> list[HeadingRow]:
+    """Строки страницы описи: заголовки с замаскированными ключами закрытых проектов и
+    целью записи с названием."""
+    headings = await closed_refs.mask_headings(session, items, actor.project_access)
     targets = [entry_target(item.facts) for item in headings]
     titles = await _target_titles(session, [t for t in targets if t is not None])
-    rows = [
+    return [
         HeadingRow(
             heading=item,
             target=None
@@ -362,7 +378,71 @@ async def list_headings(
         )
         for item, target in zip(headings, targets, strict=True)
     ]
-    return HeadingPage(items=rows, next_cursor=page.next_cursor, total=page.total)
+
+
+@dataclass(frozen=True, slots=True)
+class CaseHeadingPage(HeadingPage):
+    """Страница описи дела проекта или области; `standings` — по номеру записи, только у
+    решений и заметок, как у `CasePage`."""
+
+    standings: Mapping[int, decisions_service.Standing] = field(default_factory=dict)
+
+
+async def list_project_headings(
+    session: AsyncSession,
+    owner: CaseOwner,
+    *,
+    actor: Actor,
+    types: Sequence[EntryType] | None = None,
+    text: str | None = None,
+    in_force: bool | None = None,
+    after_no: int | None = None,
+    limit: int | None = None,
+    cursor: str | None = None,
+) -> CaseHeadingPage:
+    """Опись дела проекта или области страницами без тел: строка, статус решения и заметки
+    и число всех по отбору. Отбор `in_force` — тот же, что у `list_project_entries`:
+    `True` — действующие решения и заметки, `False` — не действующие, `None` — без
+    условия. Размер страницы — не больше `HEADING_PAGE_LIMIT`.
+    """
+    size = _heading_page_size(limit)
+    standings = None
+    exclude_nos: frozenset[int] = frozenset()
+    nos: Sequence[int] | None = None
+    if in_force is not None:
+        standings = await decisions_service.case_standings(session, owner)
+        if in_force:
+            types = sorted(
+                REPLACEABLE_ENTRY_TYPES
+                if types is None
+                else REPLACEABLE_ENTRY_TYPES.intersection(types)
+            )
+            exclude_nos = standings.not_in_force
+        else:
+            nos = sorted(standings.not_in_force)
+    owned = Entry.area_id == owner.id if isinstance(owner, Area) else Entry.project_id == owner.id
+    page = await EntryRepository(session).owned_heading_page(
+        owned,
+        nos=nos,
+        types=types,
+        text=text,
+        exclude_nos=exclude_nos,
+        after_no=after_no,
+        limit=size,
+        cursor=cursor,
+    )
+    replaceable = [item for item in page.items if item.type in REPLACEABLE_ENTRY_TYPES]
+    if standings is None and replaceable:
+        standings = await decisions_service.case_standings(session, owner)
+    rows = await _heading_rows(session, page.items, actor=actor)
+    return CaseHeadingPage(
+        items=rows,
+        next_cursor=page.next_cursor,
+        total=page.total,
+        standings={}
+        if standings is None
+        else {item.no: standings.of_number(item.no) for item in replaceable},
+    )
 
 
 async def ref_titles(session: AsyncSession, refs: Iterable[str], *, actor: Actor) -> dict[str, str]:

@@ -32,6 +32,7 @@ from app.domain.case import (
     StatusChangedFacts,
     VerdictFacts,
     WarningFacts,
+    format_entry_ref,
     read_payload,
 )
 from app.domain.files import FileCard
@@ -383,6 +384,57 @@ def entry_row(value: EntryHeading, target: EntryTarget | None) -> EntryRowView:
         created_at=value.created_at,
         title=value.title,
         target=entry_target(target),
+    )
+
+
+class OwnedEntryRowView(EntryRowView):
+    """Line of a project's or area's case list: the line of a task's case plus the address
+    of the entry and, on a decision or finding, its standing."""
+
+    ref: str = Field(
+        description="Address of the entry, as `TRK#7` in a project or `TRK/mcp#7` in an area"
+    )
+    status: DecisionStatusSchema | None = Field(
+        default=None,
+        description=(
+            "Present only on a `decision` or `finding`: `in_force`, `superseded` once a later "
+            "entry of the same type names this one in `supersedes`, `rejected` or `removed` on "
+            "a decision a human withdrew"
+        ),
+    )
+    superseded_by: int | None = Field(
+        default=None,
+        description=(
+            "Present together with `status`: number of the entry that superseded this one, "
+            "the direct successor rather than the end of a chain; `null` while in force and "
+            "on a `rejected` or `removed` decision"
+        ),
+    )
+
+    # Как у `EntryView`: статуса у записи другого типа нет, и два ключа были бы `null` в
+    # каждой строке описи.
+    @model_serializer(mode="wrap")
+    def _standing_only_where_it_has_meaning(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        """Убирает `status` и `superseded_by`, когда статуса у записи нет."""
+        dumped: dict[str, Any] = handler(self)
+        if self.status is None:
+            dumped.pop("status", None)
+            dumped.pop("superseded_by", None)
+        return dumped
+
+
+def owned_entry_row(
+    owner: str, value: EntryHeading, target: EntryTarget | None, standing: Standing | None
+) -> OwnedEntryRowView:
+    """Строка описи дела проекта или области: строка описи задачи, адрес записи и статус."""
+    row = entry_row(value, target)
+    return OwnedEntryRowView(
+        **row.model_dump(),
+        ref=format_entry_ref(owner, value.no),
+        status=None if standing is None else standing.status,
+        superseded_by=None if standing is None else standing.superseded_by,
     )
 
 

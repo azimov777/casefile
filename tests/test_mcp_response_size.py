@@ -340,6 +340,7 @@ simple("list_files", project="TRK", limit=200)
 simple("list_task_links", key="TRK-1", limit=97)
 simple("list_task_decisions", key="TRK-1")
 simple("list_task_entries", key="TRK-1", limit=HEADING_PAGE_LIMIT)
+simple("list_project_entries", key="TRK", limit=HEADING_PAGE_LIMIT)
 
 
 @case("get_task")

@@ -88,6 +88,7 @@ TASK_TOOLS = {
     "add_verdict",
     "resolve",
     "read_project_entries",
+    "list_project_entries",
     "add_project_entry",
     "add_conclusion",
     "close_discussion",
@@ -237,6 +238,7 @@ TOOL_ANNOTATIONS: dict[str, tuple[bool, bool, bool]] = {
     "read_entries": (True, False, True),
     "list_task_entries": (True, False, True),
     "read_project_entries": (True, False, True),
+    "list_project_entries": (True, False, True),
     "wait_journal": (True, False, True),
     "list_files": (True, False, True),
     # Выдача файла: повтор безопасен и даёт то же, но каждая выдача ставит файлу отметку

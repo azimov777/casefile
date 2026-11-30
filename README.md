@@ -217,6 +217,7 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 - `answer` — answers a question of a discussion or of a task's case, or closes one still unanswered as `withdrawn` or `replaced` by a later question, with a reason; an answered question cannot be withdrawn
 - `resolve` — resolves a remark on a task: its outcome and where the work went
 - `add_verdict` — files the outcome of one review check
+- `list_project_entries` — lists the entries of a project's or area's case by pages without bodies: number, type, author, time, title and, on a decision or finding, its standing; selects the decisions and findings in force or the rest of the case
 - `read_project_entries` — returns entry bodies of one project's, area's or discussion's case, with payload, in number order; filters by number, type, status and a substring of the title or body
 - `add_project_entry` — files a decision, finding, artifact or note in a project's or an area's case, or a note in a discussion's case
 

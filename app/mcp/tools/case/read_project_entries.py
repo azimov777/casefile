@@ -1,10 +1,6 @@
 """Инструмент `read_project_entries`: тела записей дела проекта, области или обсуждения по
 номерам, типам, имени атрибута, статусу, подстроке и «после»."""
 
-from typing import Annotated
-
-from pydantic import Field
-
 from app.db.models.area import Area
 from app.domain.discussions import is_discussion_address
 from app.mcp.arguments import CaseAddressArg, CursorArg, LimitArg
@@ -13,7 +9,9 @@ from app.mcp.tools.case.arguments import (
     AttributeArg,
     BodyFromArg,
     EntryNosArg,
+    EntryTextArg,
     EntryTypesArg,
+    InForceArg,
 )
 from app.mcp.tools.case.entry_pages import EntryPageView, entries_page
 from app.mcp.tools.case.views import entry
@@ -23,28 +21,6 @@ from app.services import areas as areas_service
 from app.services import case as case_service
 from app.services import discussions as discussions_service
 from app.services import files as files_service
-
-InForceArg = Annotated[
-    bool | None,
-    Field(
-        description=(
-            "`true`: only the decisions and findings in force; `false`: only those out of "
-            "force: superseded, and decisions a human rejected or removed. Entries without a "
-            "status — other types and every entry of a discussion's case — match neither"
-        )
-    ),
-]
-
-# `min_length` здесь, вопреки правилу `app/mcp/arguments.py` «границы — домену»: пустая
-# подстрока входит в любой текст, и отбор молча стал бы «всё дело». Тот же порог у `text`
-# поиска задач в REST (`app/api/schemas/search.py`) и у `text` чтения дела в REST.
-EntryTextArg = Annotated[
-    str | None,
-    Field(
-        min_length=1,
-        description="Only entries whose title or body contains this substring, ignoring case",
-    ),
-]
 
 
 def register(tools: Toolset) -> None:
