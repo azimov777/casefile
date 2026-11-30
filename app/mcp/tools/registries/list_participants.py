@@ -34,7 +34,7 @@ def register(tools: Toolset) -> None:
     ) -> PageView[ParticipantView]:
         """Lists the participant registry: humans and permanent agents, the possible
         addressees of a question. Temporary agents are not registered and are absent
-        from it.
+        from it. A page takes no more than 200 participants.
         """
         async with runtime.call() as (session, actor):
             listed = await participants_service.list_participants(

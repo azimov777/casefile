@@ -437,7 +437,8 @@ async def test_search_tasks_names_the_quotes_and_the_not_empty_form_and_the_page
     query = properties["query"]["description"]
     assert 'text: ~ "two words"' in query
     assert "!= empty()" in query
-    assert f"from {MIN_PAGE_SIZE} to {MAX_PAGE_SIZE}" in properties["limit"]["description"]
+    assert f"from {MIN_PAGE_SIZE} up to the maximum" in properties["limit"]["description"]
+    assert f"up to {MAX_PAGE_SIZE} rows" in search.description
 
 
 async def test_search_tasks_query_lists_the_operators_each_field_takes(tools: list[Tool]) -> None:
@@ -497,3 +498,13 @@ async def test_options_and_choice_describe_the_argument_and_stay_within_the_gram
     for text in (*texts, choice["description"]):
         assert not IMPERATIVE.search(text) and not PRESCRIBING.search(text), text
     assert IMPERATIVE.search("Use options for every question. Put labels short.")
+
+
+async def test_every_tool_with_a_page_limit_names_its_maximum(tools: list[Tool]) -> None:
+    """Подпись `limit` общая и числа не несёт: максимум называет само описание инструмента."""
+    for tool in tools:
+        limit = tool.input_schema.get("properties", {}).get("limit")
+        if limit is None:
+            continue
+        numbers = re.findall(r"\d+", limit["description"] + " " + tool.description)
+        assert {"44", "46", "48", "64", "97", "200", "31"} & set(numbers), tool.name
