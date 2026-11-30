@@ -27,7 +27,11 @@ SEE_ALSO_TARGET = "TRK/side"
 
 @pytest.fixture
 async def world(
-    db_session: AsyncSession, main_actor: Actor, mcp_session: Connect, task_secret: str, project: Project
+    db_session: AsyncSession,
+    main_actor: Actor,
+    mcp_session: Connect,
+    task_secret: str,
+    project: Project,
 ) -> None:
     del project
     for address in (AREA, SEE_ALSO_TARGET):
