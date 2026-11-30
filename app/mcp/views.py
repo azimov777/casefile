@@ -150,7 +150,6 @@ class OverLimitView(BaseModel):
     field: str = Field(description="Argument name, `entries[0].title` for a nested one")
     length: int = Field(description="Characters filed")
     limit: int = Field(description="The limit in the field's description")
-    over: int = Field(description="`length` minus `limit`")
 
 
 # Пометка о записанном превышении (решение `TRK/mcp#89`). Поле одно на все подшивающие
@@ -181,10 +180,7 @@ class OverLimitMarked(BaseModel):
 
 def over_limit_views(marks: Iterable[OverLimit]) -> list[OverLimitView]:
     """Пометки домена — для поля `over_limit` ответа."""
-    return [
-        OverLimitView(field=item.field, length=item.length, limit=item.limit, over=item.over)
-        for item in marks
-    ]
+    return [OverLimitView(field=item.field, length=item.length, limit=item.limit) for item in marks]
 
 
 def author(value: Author) -> AuthorView:

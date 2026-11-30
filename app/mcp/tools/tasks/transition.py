@@ -56,7 +56,7 @@ def register(tools: Toolset) -> None:
         again with no `status_changed` entry. Each entry into `in_progress` starts a new
         pass of the task.
 
-        `cancelled` takes no verdicts. It clears the `blocked` feature of the tasks this
+        `cancelled` takes no verdicts. It clears the block of the tasks this
         one blocked (`blocks`), with no entry in their cases.
 
         The response names the new status and version and the number of the filed

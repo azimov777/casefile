@@ -42,7 +42,6 @@ class StateTransitionView(BaseModel):
 
     no: int
     from_status: str | None
-    to_status: str | None
     at: str
     by: str
     reason: str | None
@@ -52,7 +51,6 @@ class StateSummaryView(BaseModel):
     model_config = COMPACT
 
     no: int
-    at: str
     next_step: str
     blockers: str
     unmeasured: str | None
@@ -71,7 +69,6 @@ class StateBase(BaseModel):
 
     model_config = COMPACT
 
-    status: str
     last_transition: StateTransitionView | None
     warning: StateWarningView | None
     blockers: int
@@ -86,7 +83,6 @@ class TaskStateView(StateBase):
     """Where the task stands now, in the short answer: the summary cut to its next step."""
 
     last_summary: StateSummaryView | None
-    after_summary: int | None
     recent: list[str] = Field(description="`#no type author time: title`, latest last")
     recent_total: int
 
@@ -97,7 +93,6 @@ class StateFullSummaryView(BaseModel):
     model_config = COMPACT
 
     no: int
-    at: str
     done: str
     remaining: str
     blockers: str
@@ -154,7 +149,6 @@ def full_summary(package: TaskPackage) -> StateFullSummaryView | None:
             cut[name] = len(value)
     return StateFullSummaryView(
         no=shown.no,
-        at=shown.at,
         done=parts["done"] or "",
         remaining=parts["remaining"] or "",
         blockers=parts["blockers"] or "",
@@ -168,7 +162,6 @@ def _state_fields(package: TaskPackage) -> dict[str, Any]:
     """Поля `state`, общие у полного и краткого ответа: списки числом (TRK-866)."""
     value = package.state
     return {
-        "status": value.status.value,
         "last_transition": None
         if value.last_transition is None
         else StateTransitionView.model_validate(value.last_transition, from_attributes=True),
@@ -197,7 +190,6 @@ def task_state(package: TaskPackage) -> TaskStateView:
         last_summary=None
         if value.last_summary is None
         else StateSummaryView.model_validate(value.last_summary, from_attributes=True),
-        after_summary=value.after_summary,
         recent=value.recent,
         recent_total=value.recent_total,
     )
@@ -205,7 +197,10 @@ def task_state(package: TaskPackage) -> TaskStateView:
 
 def package_state(package: TaskPackage) -> PackageStateView:
     """Блок `state` полного ответа (TRK-807): сводка одна и целиком, без `recent` и
-    `after_summary` — их смысл несут шапки последних записей и номер сводки."""
+    `after_summary` — их смысл несут шапки последних записей и номер сводки.
+
+    Одного факта в ответе один раз (TRK-890): статус задачи — `task.status`, время сводки —
+    `features.last_summary_at`, номер сводки — `last_summary.no`."""
     return PackageStateView(**_state_fields(package), last_summary=full_summary(package))
 
 

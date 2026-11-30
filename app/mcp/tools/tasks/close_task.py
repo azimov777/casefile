@@ -209,13 +209,13 @@ def register(tools: Toolset) -> None:
 
         A latest verdict `partial` or `unverifiable` on any check adds a service entry
         `warning` after the verdicts, naming those checks and outcomes. The task then
-        enters `done` with the `open_warnings` feature at 1 until an `acceptance` or a
-        `remark` is filed after the warning.
+        enters `done` with an open `state.warning` (`open_warnings` in
+        `search_tasks`) until an `acceptance` or a `remark` is filed after the warning.
 
         For a parent task the final summary covers the whole work: the children's
         results are in their own closing summaries.
 
-        Tasks this one blocked (`blocks`) lose the `blocked` feature, without an entry
+        Tasks this one blocked (`blocks`) lose that blocker, without an entry
         in their cases.
         """
         async with runtime.call() as (session, actor):

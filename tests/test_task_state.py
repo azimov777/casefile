@@ -174,7 +174,8 @@ async def test_state_reflects_the_wait_the_answer_and_the_open_question(
 
     assert next(iter(package)) == "state"
     state = package["state"]
-    assert state["status"] == "open"
+    assert package["task"]["status"] == "open"
+    assert "status" not in state
     assert state["last_transition"]["reason"] == f"Жду ответа на {waited}"
     assert state["last_transition"]["from_status"] == "in_progress"
     assert state["last_summary"]["next_step"] == "Ждать ответа"
@@ -183,7 +184,7 @@ async def test_state_reflects_the_wait_the_answer_and_the_open_question(
     assert state["last_summary"]["done"] == "Прочитал дело"
     assert "recent" not in state and "after_summary" not in state
     state = brief["state"]
-    assert state["after_summary"] == state["last_summary"]["no"]
+    assert "after_summary" not in state  # номер сводки один: `last_summary.no` (TRK-890)
     # После сводки в деле задачи — привязка к обсуждению (служебная) и находка: вопрос
     # лежит в деле обсуждения (TRK-671), и строкой после сводки его здесь нет.
     assert state["recent_total"] == 1
@@ -301,7 +302,14 @@ async def test_brief_has_only_the_header_state_features_and_transitions(
 
     response = await auth_client.get(f"/api/v1/tasks/{key}", params={"brief": "true"})
     assert response.status_code == 200, response.text
-    assert {key: value for key, value in response.json()["data"].items() if key != "state"} == {
+    # Признаки `blocked` и `open_warnings` в MCP называет `state` (TRK-890): REST их несёт.
+    rest_brief = response.json()["data"]
+    rest_brief["features"] = {
+        name: value
+        for name, value in rest_brief["features"].items()
+        if name not in ("blocked", "open_warnings")
+    }
+    assert {key: value for key, value in rest_brief.items() if key != "state"} == {
         key: value for key, value in brief.items() if key != "state"
     }
     rest_full = await auth_client.get(f"/api/v1/tasks/{key}")

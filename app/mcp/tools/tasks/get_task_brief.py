@@ -11,7 +11,7 @@ from app.mcp.arguments import TaskKeyArg
 from app.mcp.enums import TaskStatusSchema
 from app.mcp.tools.tasks.get_task import LinkOtherView, link_other
 from app.mcp.tools.tasks.state import TaskBriefCardView, TaskStateView, task_state
-from app.mcp.tools.tasks.views import FeaturesView, features
+from app.mcp.tools.tasks.views import PackageFeaturesView, package_features
 from app.mcp.toolset import READ_ONLY, Toolset
 from app.services import tasks as tasks_service
 from app.services.tasks import TaskPackage
@@ -23,7 +23,7 @@ class TaskBriefView(BaseModel):
     state: TaskStateView
     task: TaskBriefCardView
     parent: LinkOtherView | None
-    features: FeaturesView
+    features: PackageFeaturesView
     transitions: list[TaskStatusSchema]
 
 
@@ -43,7 +43,7 @@ def task_brief(package: TaskPackage) -> TaskBriefView:
             updated_at=item.updated_at,
         ),
         parent=None if package.parent is None else link_other(package.parent),
-        features=features(package.features),
+        features=package_features(package.features),
         transitions=list(package.transitions),
     )
 

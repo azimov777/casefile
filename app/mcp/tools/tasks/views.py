@@ -233,3 +233,42 @@ def features(value: TaskFeatures) -> FeaturesView:
         last_summary_at=value.last_summary_at,
         last_entry_at=value.last_entry_at,
     )
+
+
+# Признаки в ответах о задаче: без тех, что тот же ответ уже несёт другим полем (TRK-890,
+# TRK/mcp#85, правило 5): `blocked` — это `state.blockers > 0`, `open_warnings` — наличие
+# `state.warning`. В строке `search_tasks` `state` нет, там полные `FeaturesView`.
+class PackageFeaturesView(BaseModel):
+    """Computed task features not already stated by `state`."""
+
+    deferred: bool = Field(
+        description=(
+            "`true` while `not_before` is ahead by the database clock; entry into "
+            "`in_progress` is then refused with `task_deferred`"
+        )
+    )
+    open_questions: int
+    open_blocking_questions: int
+    open_remarks: int
+    open_drafts: int = Field(
+        description=(
+            "Drafts in the case not lifted yet: decisions and findings filed with "
+            "`draft_for` that no entry of the named project's or area's case references "
+            "in `refs`; each draft's lifts are in its `lifted_by` from `read_entries`"
+        )
+    )
+    last_summary_at: datetime | None
+    last_entry_at: datetime | None
+
+
+def package_features(value: TaskFeatures) -> PackageFeaturesView:
+    """Признаки задачи для `get_task` и `get_task_brief`: без дублей `state`."""
+    return PackageFeaturesView(
+        deferred=value.deferred,
+        open_questions=value.open_questions,
+        open_blocking_questions=value.open_blocking_questions,
+        open_remarks=value.open_remarks,
+        open_drafts=value.open_drafts,
+        last_summary_at=value.last_summary_at,
+        last_entry_at=value.last_entry_at,
+    )

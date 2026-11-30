@@ -29,7 +29,8 @@ def register(tools: Toolset) -> None:
     ) -> OwnerCaseView:
         """Reads the case of one area as whole entries, the area named at the top; its decisions
         and findings show their `status`. Works as `get_project_case` does for a
-        project.
+        project; a cut body goes on with
+        `read_project_entries(key=<area address>, nos=[no], body_from=<n>)`.
         """
         async with runtime.call() as (session, actor):
             area = await areas_service.get_area(session, key)

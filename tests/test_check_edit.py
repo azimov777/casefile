@@ -177,6 +177,31 @@ async def test_a_verdict_filed_before_the_rewrite_reads_as_outdated(
     assert after["items"][0] == before["items"][0], "запись обязана остаться нетронутой"
 
 
+async def test_the_row_of_a_rewritten_check_verdict_says_outdated_through_mcp(
+    mcp_session: Connect, task_secret: str, with_checks: str
+) -> None:
+    """TRK-890: `outdated` вердикта виден агенту в строке `list_task_entries`, и только
+    у переписанной проверки; страница без вердиктов не считает его вовсе."""
+    key = with_checks
+    async with mcp_session(task_secret) as session:
+        rewritten = await call(
+            session, "add_verdict", key=key, check_no=3, outcome="passed", evidence="Проверил"
+        )
+        untouched = await call(
+            session, "add_verdict", key=key, check_no=1, outcome="passed", evidence="Проверил"
+        )
+        before = await call(session, "list_task_entries", key=key, types=["verdict"])
+        await call(session, "update_task", key=key, changes={"check": {"no": 3, "text": REWRITTEN}})
+        after = await call(session, "list_task_entries", key=key, types=["verdict"])
+
+    def target(page: dict[str, Any], no: int) -> dict[str, Any]:
+        return next(item for item in page["items"] if item["no"] == no)["target"]
+
+    assert "outdated" not in target(before, rewritten["no"])
+    assert target(after, rewritten["no"])["outdated"] is True
+    assert "outdated" not in target(after, untouched["no"])
+
+
 async def test_a_whole_list_rewrite_outdates_every_verdict(
     mcp_session: Connect,
     task_secret: str,

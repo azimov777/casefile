@@ -91,7 +91,10 @@ async def test_the_case_comes_oldest_first_each_entry_once(
         # Краткая сводка на каждой странице, части короче записи.
         summary = pages[0]["summary"]
         assert summary["next_step"].endswith("…") and len(summary["next_step"]) <= 160
-        assert all(page["summary"] == summary for page in pages)
+        # Сводка стоит либо в шапке, либо в `items` страницы, но не в обоих местах (TRK-890).
+        for page in pages:
+            shown = any(item["type"] == "summary" for item in page["items"])
+            assert page["summary"] == (None if shown else summary)
         ours = [item for item in items if item["title"].startswith("Запись ")]
         assert [item["title"] for item in ours] == [f"Запись {n}" for n in range(ENTRIES)]
         checked = 0

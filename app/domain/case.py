@@ -798,14 +798,16 @@ class EntryTarget:
     no: int | None = None
     key: str | None = None
     title: str | None = None
+    #: Только у вердикта: его проверку переписали после него (`mark_outdated_verdicts`).
+    outdated: bool = False
 
 
 def entry_target(facts: EntryFacts) -> EntryTarget | None:
     """Цель записи по её фактам: вердикт — проверка, резолюция — замечание, ответ —
     вопрос, связь — другая задача, привязка — обсуждение. У прочих типов цели нет."""
     match facts:
-        case VerdictFacts(check_no=int() as no):
-            return EntryTarget(TargetKind.CHECK, no=no)
+        case VerdictFacts(check_no=int() as no, outdated=outdated):
+            return EntryTarget(TargetKind.CHECK, no=no, outdated=outdated is True)
         case ResolutionFacts(remark_no=int() as no):
             return EntryTarget(TargetKind.REMARK, no=no)
         case AnswerFacts(question_no=int() as no):

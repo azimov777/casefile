@@ -34,7 +34,7 @@ from app.mcp.tools.tasks.state import (
     StateTransitionView,
     StateWarningView,
 )
-from app.mcp.tools.tasks.views import FeaturesView, TaskAreaView, TaskProjectView, TaskView
+from app.mcp.tools.tasks.views import PackageFeaturesView, TaskAreaView, TaskProjectView, TaskView
 from app.mcp.views import AuthorView, page
 
 W = 35_000
@@ -61,7 +61,6 @@ def _summary() -> StateFullSummaryView:
     """Сводка на пределах H (TRK-872#16): все пять частей, обрезка названа у каждой."""
     return StateFullSummaryView(
         no=BIG,
-        at="2026-11-29T21:54Z",
         done="я" * 2_200,
         remaining="я" * 1_100,
         blockers="я" * 550,
@@ -110,11 +109,9 @@ def _package() -> TaskPackageView:
         updated_at=MOMENT,
     )
     state = PackageStateView(
-        status="in_progress",
         last_transition=StateTransitionView(
             no=BIG,
             from_status="in_progress",
-            to_status="cancelled",
             at="2026-11-29T21:54Z",
             by="s" * 64,
             reason="я" * 160,
@@ -132,15 +129,13 @@ def _package() -> TaskPackageView:
         state=state,
         task=card,
         parent=LinkOtherView(key=KEY, title=TITLE, status="in_progress"),
-        relations=RelationsView(child_count=BIG, blocks=BIG, blocked_by=BIG, relates=BIG),
+        relations=RelationsView(blocks=BIG, blocked_by=BIG, relates=BIG),
         decision_count=MAX_DECISIONS,
-        features=FeaturesView(
-            blocked=True,
+        features=PackageFeaturesView(
             deferred=True,
             open_questions=BIG,
             open_blocking_questions=BIG,
             open_remarks=BIG,
-            open_warnings=BIG,
             open_drafts=BIG,
             last_summary_at=MOMENT,
             last_entry_at=MOMENT,

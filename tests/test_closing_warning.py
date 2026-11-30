@@ -261,12 +261,12 @@ async def test_mcp_closing_with_partial_and_unverifiable_files_a_warning(
     assert [item["title"] for item in closed["entries"]][3] == warning["title"]
 
     assert package["task"]["status"] == "done"
-    assert package["features"]["open_warnings"] == 1
+    assert "open_warnings" not in package["features"]
     assert package["state"]["warning"]["title"] == warning["title"]
     assert any(item["type"] == "warning" for item in package["last_entries"])
     assert [item["key"] for item in listed["items"]] == [task.key]
     listed_features = listed["items"][0]["features"]
-    assert listed_features["open_warnings"] == package["features"]["open_warnings"]
+    assert listed_features["open_warnings"] == 1
 
 
 async def test_rest_closing_files_the_same_warning(
@@ -470,7 +470,7 @@ async def test_mcp_acceptance_by_another_participant_clears_the_warning(
         )
 
     assert filed["title"] == "Принято владельцем"
-    assert package["features"]["open_warnings"] == 0
+    assert package["state"]["warning"] is None
     assert listed["items"] == []
     assert "warning_not_open" in refused
 

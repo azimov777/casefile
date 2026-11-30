@@ -28,7 +28,8 @@ def register(tools: Toolset) -> None:
         cursor: WindowCursorArg = None,
     ) -> OwnerCaseView:
         """Reads the case of one discussion from its opening to its conclusions, each entry in
-        full, under a header with the discussion's title.
+        full, under a header with the discussion's title. A cut body reads on with
+        `read_project_entries(key, body_from=<offset>, nos=[no])`.
         """
         async with runtime.call() as (session, actor):
             discussion = await discussions_service.get_discussion(session, key)
