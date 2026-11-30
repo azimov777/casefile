@@ -21,7 +21,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, Field, JsonValue, SerializerFunctionWrapHandler, model_serializer
 
 from app.db.pagination import MAX_PAGE_SIZE, MIN_PAGE_SIZE, encode_sort_cursor
-from app.mcp.enums import EntryTypeSchema
+from app.mcp.enums import DecisionStatusSchema, EntryTypeSchema
 from app.mcp.response_size import compact_json, length
 from app.mcp.tools.case.entry_pages import PAGE_RESERVE, EntryPageView, entries_page
 from app.mcp.tools.case.views import EntryView, RefView
@@ -87,6 +87,20 @@ class CaseEntryView(BaseModel):
     )
     payload_truncated: bool | None = None
     refs_truncated: bool | None = None
+    status: DecisionStatusSchema | None = Field(
+        default=None,
+        description=(
+            "Present only on a `decision` or `finding` of a project's or an area's case: "
+            "`in_force`, `superseded` by a later entry, or `rejected` or `removed` by a human"
+        ),
+    )
+    superseded_by: int | None = Field(
+        default=None,
+        description=(
+            "Present with `status`: the number of the entry that superseded this one; "
+            "`null` while in force"
+        ),
+    )
     files: list[AttachedFileView] | None = None
     lifted_by: list[RefView] | None = None
 
@@ -104,6 +118,9 @@ class CaseEntryView(BaseModel):
         ):
             if dumped.get(name) is None:
                 dumped.pop(name, None)
+        if self.status is None:  # `superseded_by: null` значим только вместе со статусом
+            dumped.pop("status", None)
+            dumped.pop("superseded_by", None)
         return dumped
 
 

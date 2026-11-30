@@ -363,6 +363,8 @@ class EntryRepository:
         exclude_nos: Collection[int] = (),
         after_no: int | None = None,
         limit: int | None = None,
+        since: datetime | None = None,
+        newest: bool = False,
         cursor: str | None = None,
     ) -> Page[Entry]:
         """Страница записей дела проекта в порядке `no` — то же, что `list_page` задачи.
@@ -384,6 +386,8 @@ class EntryRepository:
             text=text,
             exclude_nos=exclude_nos,
             after_no=after_no,
+            since=since,
+            newest=newest,
             limit=limit,
             cursor=cursor,
         )
@@ -399,6 +403,8 @@ class EntryRepository:
         exclude_nos: Collection[int] = (),
         after_no: int | None = None,
         limit: int | None = None,
+        since: datetime | None = None,
+        newest: bool = False,
         cursor: str | None = None,
     ) -> Page[Entry]:
         """Страница записей дела области — те же фильтры, что у дела проекта, включая
@@ -411,6 +417,8 @@ class EntryRepository:
             text=text,
             exclude_nos=exclude_nos,
             after_no=after_no,
+            since=since,
+            newest=newest,
             limit=limit,
             cursor=cursor,
         )
@@ -425,6 +433,8 @@ class EntryRepository:
         text: str | None = None,
         after_no: int | None = None,
         limit: int | None = None,
+        since: datetime | None = None,
+        newest: bool = False,
         cursor: str | None = None,
     ) -> Page[Entry]:
         """Страница записей дела обсуждения — те же фильтры, что у дела области."""
@@ -435,6 +445,8 @@ class EntryRepository:
             attribute=attribute,
             text=text,
             after_no=after_no,
+            since=since,
+            newest=newest,
             limit=limit,
             cursor=cursor,
         )
@@ -507,6 +519,22 @@ class EntryRepository:
     async def count_for_task(self, task_id: uuid.UUID) -> int:
         """Сколько записей в деле задачи, всех типов."""
         statement = select(func.count()).select_from(Entry).where(Entry.task_id == task_id)
+        return int(await self._session.scalar(statement) or 0)
+
+    async def count_for_project(self, project_id: uuid.UUID) -> int:
+        """Сколько записей в деле проекта, всех типов."""
+        return await self._count(Entry.project_id == project_id)
+
+    async def count_for_area(self, area_id: uuid.UUID) -> int:
+        """Сколько записей в деле области, всех типов."""
+        return await self._count(Entry.area_id == area_id)
+
+    async def count_for_discussion(self, discussion_id: uuid.UUID) -> int:
+        """Сколько записей в деле обсуждения, всех типов."""
+        return await self._count(Entry.discussion_id == discussion_id)
+
+    async def _count(self, owned: ColumnElement[bool]) -> int:
+        statement = select(func.count()).select_from(Entry).where(owned)
         return int(await self._session.scalar(statement) or 0)
 
     @staticmethod

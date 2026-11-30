@@ -282,6 +282,19 @@ async def count_entries(session: AsyncSession, task: Task) -> int:
     return await EntryRepository(session).count_for_task(task.id)
 
 
+async def count_owner_entries(session: AsyncSession, owner: CaseOwner) -> int:
+    """Число записей дела проекта или области, всех типов: число для `get_project_case`."""
+    repository = EntryRepository(session)
+    if isinstance(owner, Area):
+        return await repository.count_for_area(owner.id)
+    return await repository.count_for_project(owner.id)
+
+
+async def count_discussion_entries(session: AsyncSession, discussion: Discussion) -> int:
+    """Число записей дела обсуждения, всех типов."""
+    return await EntryRepository(session).count_for_discussion(discussion.id)
+
+
 def cursor_is_newest(cursor: str | None) -> bool:
     """Курсор страницы с конца дела: он несёт два ключа, прямой — один."""
     if cursor is None:
@@ -1220,6 +1233,8 @@ async def list_project_entries(
     text: str | None = None,
     in_force: bool | None = None,
     after_no: int | None = None,
+    since: datetime | None = None,
+    newest: bool = False,
     limit: int | None = None,
     cursor: str | None = None,
 ) -> CasePage:
@@ -1261,6 +1276,8 @@ async def list_project_entries(
         text=text,
         exclude_nos=exclude_nos,
         after_no=after_no,
+        since=since,
+        newest=newest,
         limit=limit,
         cursor=cursor,
     )
@@ -1682,6 +1699,8 @@ async def list_discussion_entries(
     text: str | None = None,
     in_force: bool | None = None,
     after_no: int | None = None,
+    since: datetime | None = None,
+    newest: bool = False,
     limit: int | None = None,
     cursor: str | None = None,
 ) -> Page[Entry]:
@@ -1697,6 +1716,8 @@ async def list_discussion_entries(
         attribute=attribute,
         text=text,
         after_no=after_no,
+        since=since,
+        newest=newest,
         limit=limit,
         cursor=cursor,
     )

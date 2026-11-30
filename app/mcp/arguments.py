@@ -135,6 +135,16 @@ CaseAddressArg = Annotated[
     ),
 ]
 
+AreaAddressArg = Annotated[
+    str,
+    Field(
+        description=(
+            "Area address `PROJECT/key`, case-insensitive. An unknown one is refused "
+            "with `area_not_found`"
+        )
+    ),
+]
+
 DiscussionAddressArg = Annotated[
     str,
     Field(
