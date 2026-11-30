@@ -30,7 +30,7 @@ from app.db.models.area import Area
 from app.db.models.author import created_by_columns
 from app.db.models.entry import Entry
 from app.db.models.project import Project
-from app.db.pagination import Page
+from app.db.pagination import Page, page_of_sorted
 from app.db.repositories import AreaRepository
 from app.domain.areas import (
     is_area_address,
@@ -84,6 +84,22 @@ async def list_areas(
     """
     return await AreaRepository(session).list_for_project(
         project.id, include_archived=include_archived
+    )
+
+
+async def list_areas_by_key(
+    session: AsyncSession,
+    project: Project,
+    *,
+    actor: Actor,
+    include_archived: bool = False,
+    limit: int,
+    cursor: str | None = None,
+) -> Page[Area]:
+    """Страница областей проекта по ключу и их число (`total`) — для `list_areas` MCP."""
+    areas = await list_areas(session, project, actor=actor, include_archived=include_archived)
+    return page_of_sorted(
+        areas, key_of=lambda a: a.key, id_of=lambda a: a.id, limit=limit, cursor=cursor
     )
 
 

@@ -15,7 +15,7 @@
 from collections.abc import Sequence
 from types import ModuleType
 
-from app.mcp.tools.links import link, list_task_links, unlink
+from app.mcp.tools.links import link, list_see_also, list_task_links, unlink
 from app.mcp.toolset import Toolset
 
 #: Инструменты группы: модуль на инструмент, в порядке `tools/list`.
@@ -23,6 +23,7 @@ TOOLS: Sequence[ModuleType] = (
     link,
     unlink,
     list_task_links,
+    list_see_also,
 )
 
 
