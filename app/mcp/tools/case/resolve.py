@@ -4,6 +4,7 @@ from typing import Annotated
 
 from pydantic import Field
 
+from app.domain import write_limits as limits
 from app.mcp.arguments import IdempotencyKeyArg, TaskKeyArg
 from app.mcp.enums import RemarkOutcomeSchema
 from app.mcp.idempotency import Once
@@ -71,6 +72,9 @@ def register(tools: Toolset) -> None:
         """
         async with runtime.call() as (session, actor):
             entry_task = await tasks_service.get_task(session, key)
+            check = limits.WriteLimits()
+            check.text("body", body, limits.ENTRY_BODY)
+            marks = check.finish(key=entry_task.key)
 
             async def append() -> AppendedEntryView:
                 entry = await case_service.resolve(
@@ -82,7 +86,7 @@ def register(tools: Toolset) -> None:
                     continuation=task,
                     body=body,
                 )
-                return appended_entry(entry, task_key=entry_task.key)
+                return appended_entry(entry, task_key=entry_task.key, over_limit=marks)
 
             return await Once.of(resolve, session, actor, idempotency_key).run(
                 result=AppendedEntryView,

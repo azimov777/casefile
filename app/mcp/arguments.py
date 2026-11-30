@@ -31,14 +31,19 @@ TRK-141#15–#17) живут в его метадате. Прежнее прав
 Докстрока вложенной модели аргументов — её описание в схеме, то есть тоже метадата:
 английская и короткая. Доводы разработчика стоят комментарием над классом.
 
-## Границы значений здесь не повторяются
+## Границы значений: видимый предел только подсказка
 
-У схем REST границы длины продублированы ради документации и раннего отсева
-(`app/api/schemas/`). Здесь их нет намеренно: проверку делает домен, и его отказ приезжает
-агенту предметным кодом со списком полей (`entry_fields_invalid`, `details.fields`), а не
-сообщением pydantic о нарушенной схеме. Пустая часть сводки, отсечённая `min_length=1`,
-дала бы агенту ошибку валидации аргументов вместо ответа «поле `blockers` обязательно» —
-то есть отобрала бы у него имя поля, по которому он чинит вызов.
+Проверку формы делает домен, и его отказ приезжает агенту предметным кодом со списком
+полей (`entry_fields_invalid`, `details.fields`), а не сообщением pydantic о нарушенной
+схеме. Пустая часть сводки, отсечённая `min_length=1`, дала бы агенту ошибку валидации
+аргументов вместо ответа «поле `blockers` обязательно» — то есть отобрала бы у него имя
+поля, по которому он чинит вызов. Поэтому `Field(max_length=…)` в аргументах нет.
+
+У записываемого свободного текста есть видимый предел S (решение `TRK/mcp#89`). Он стоит
+в описании поля и в `maxLength` схемы, выведенном через `json_schema_extra` (`text_field`):
+pydantic длину не проверяет и на S+1 не отказывает. Зону S…H = ⌊1,1·S⌋ и отказ выше H
+держит `app/domain/write_limits.py`, его зовёт инструмент до записи. Claude Code схему не
+проверяет (`TRK/mcp#86`), поэтому `maxLength` — подсказка модели, а граница — сервер.
 
 ## Перечисления
 
@@ -49,9 +54,37 @@ TRK-141#15–#17) живут в его метадате. Прежнее прав
 from typing import Annotated
 
 from pydantic import Field
+from pydantic.fields import FieldInfo
 
 from app.db.pagination import MAX_PAGE_SIZE, MIN_PAGE_SIZE
 from app.domain.idempotency import KEY_TTL
+from app.domain.write_limits import TextLimit
+
+# --- Пределы записываемого текста -----------------------------------------------------
+
+
+def limit_phrase(limit: TextLimit) -> str:
+    """Фраза о пределе для описания поля: число из константы, зона и пометка."""
+    if limit.has_zone:
+        return (
+            f"up to {limit.soft} characters, 10 % more is filed and flagged `over_limit`, "
+            "longer is refused (`too_long`)"
+        )
+    return f"up to {limit.soft} characters, longer is refused (`too_long`)"
+
+
+def text_field(description: str, limit: TextLimit, **kwargs: object) -> FieldInfo:
+    """Поле записываемого текста: предел в описании и в `maxLength` схемы, без проверки.
+
+    `maxLength` кладётся в схему через `json_schema_extra`: `Field(max_length=…)` заставил
+    бы pydantic отказать на S+1, а зону держит сервер после разбора аргументов.
+    """
+    return Field(
+        description=f"{description}; {limit_phrase(limit)}",
+        json_schema_extra={"maxLength": limit.soft},
+        **kwargs,  # type: ignore[arg-type]
+    )
+
 
 # --- Адресация ------------------------------------------------------------------------
 

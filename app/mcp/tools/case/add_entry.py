@@ -2,6 +2,7 @@
 замечание, принятие предупреждения, заметка.
 """
 
+from app.domain import write_limits as limits
 from app.mcp.arguments import IdempotencyKeyArg, TaskKeyArg
 from app.mcp.idempotency import Once
 from app.mcp.tools.case.arguments import (
@@ -45,6 +46,11 @@ def register(tools: Toolset) -> None:
         """
         async with runtime.call() as (session, actor):
             task = await tasks_service.get_task(session, key)
+            check = limits.WriteLimits()
+            check.text("title", title, limits.ENTRY_TITLE)
+            check.text("body", body, limits.ENTRY_BODY)
+            check.references(refs)
+            marks = check.finish(key=task.key)
 
             async def append() -> AppendedEntryView:
                 entry = await case_service.add_entry(
@@ -58,7 +64,7 @@ def register(tools: Toolset) -> None:
                     files=files or (),
                     draft_for=draft_for,
                 )
-                return appended_entry(entry, task_key=task.key)
+                return appended_entry(entry, task_key=task.key, over_limit=marks)
 
             request = {"task": task.key, "type": type, "title": title, "body": body, "refs": refs}
             # Адрес подъёма — в отпечатке только присланным: ключ, сохранённый вызовом до

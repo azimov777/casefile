@@ -5,9 +5,10 @@ from typing import Annotated
 
 from pydantic import Field
 
+from app.domain import write_limits as limits
 from app.domain.case import AnswerOutcome
 from app.domain.discussions import is_discussion_address
-from app.mcp.arguments import IdempotencyKeyArg
+from app.mcp.arguments import IdempotencyKeyArg, limit_phrase
 from app.mcp.enums import AnswerOutcomeSchema
 from app.mcp.idempotency import Once
 from app.mcp.tools.case.arguments import EntryBodyArg, EntryFilesArg
@@ -73,8 +74,10 @@ RelayedFromArg = Annotated[
     Field(
         description=(
             "Participant name of the human whose words are carried into the answer from "
-            "outside the tracker; accepted with `answered` from an agent only"
-        )
+            "outside the tracker; accepted with `answered` from an agent only; "
+            f"{limit_phrase(limits.RELAYED_FROM)}"
+        ),
+        json_schema_extra={"maxLength": limits.RELAYED_FROM.soft},
     ),
 ]
 
@@ -85,8 +88,10 @@ ChoiceArg = Annotated[
             "Label of one option of the question, as its `options` give it; accepted with "
             "`answered` only. A label the question does not offer is refused with "
             "`entry_fields_invalid`, `reason: not_an_option`, a question without options "
-            "with `reason: question_has_no_options`. The body may stay empty"
-        )
+            "with `reason: question_has_no_options`. The body may stay empty; "
+            f"{limit_phrase(limits.CHOICE)}"
+        ),
+        json_schema_extra={"maxLength": limits.CHOICE.soft},
     ),
 ]
 
@@ -116,11 +121,16 @@ def register(tools: Toolset) -> None:
         entry; a question that already has an answer is not withdrawn. The tracker
         builds the title from the question reference and the outcome.
         """
+        check = limits.WriteLimits()
+        check.text("body", body, limits.ENTRY_BODY)
+        check.text("choice", choice, limits.CHOICE)
+        check.text("relayed_from", relayed_from, limits.RELAYED_FROM)
         async with runtime.call() as (session, actor):
             # Владелец разрешается до занятия ключа идемпотентности. Запрос по задаче —
             # той же формы, что до обсуждений: повтор вчерашнего ответа поднимается.
             if is_discussion_address(key):
                 discussion = await discussions_service.get_discussion(session, key)
+                marks = check.finish(key=discussion.address)
                 owner = {"discussion": discussion.address}
 
                 async def append() -> AppendedDiscussionEntryView:
@@ -136,10 +146,13 @@ def register(tools: Toolset) -> None:
                         choice=choice,
                         files=files or (),
                     )
-                    return appended_discussion_entry(entry, discussion=discussion.address)
+                    return appended_discussion_entry(
+                        entry, discussion=discussion.address, over_limit=marks
+                    )
 
             else:
                 task = await tasks_service.get_task(session, key)
+                marks = check.finish(key=task.key)
                 owner = {"task": task.key}
 
                 async def append() -> AppendedDiscussionEntryView:
@@ -155,7 +168,7 @@ def register(tools: Toolset) -> None:
                         choice=choice,
                         files=files or (),
                     )
-                    return appended_discussion_entry(entry, task_key=task.key)
+                    return appended_discussion_entry(entry, task_key=task.key, over_limit=marks)
 
             return await Once.of(answer, session, actor, idempotency_key).run(
                 result=AppendedDiscussionEntryView,
