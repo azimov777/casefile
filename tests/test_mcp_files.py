@@ -503,6 +503,4 @@ async def test_list_files_pages_by_cursor_give_every_file_once_and_refuse_a_page
             if cursor is None:
                 break
         assert len(seen) == len(set(seen)) == len(made) and set(seen) == made
-        assert "invalid_page_size" in await refuse(
-            session, "list_files", limit=MAX_FILES_PAGE + 1
-        )
+        assert "invalid_page_size" in await refuse(session, "list_files", limit=MAX_FILES_PAGE + 1)
