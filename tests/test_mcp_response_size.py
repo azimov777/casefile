@@ -81,6 +81,17 @@ FILES = 250
 CHECKS = 100
 
 
+def body_of(number: int) -> int:
+    """Длина тела номера `number`: каждое десятое — предельное (65 536), остальные короче.
+
+    Все записи по 65 536 знаков дали бы ответ в десятки мегабайт, и клиент теста вместе с
+    сервером съедал бы память виртуальной машины Docker (процесс убивался по OOM). Предела
+    это не прячет: страницы остаются в сотни раз длиннее 35 000, а каждое предельное
+    значение само длиннее предела.
+    """
+    return 65_536 if number % 10 == 0 else 4_000
+
+
 @dataclass
 class World:
     """Что заведено: ключи, нужные случаям."""
@@ -180,7 +191,6 @@ async def build(session: ClientSession, world: World) -> None:
             name=f"attribute-{number:02d}",
             value=big(1_000),
         )
-    body = big(65_536)
     for number in range(DECISIONS):
         added = await call(
             session,
@@ -188,7 +198,7 @@ async def build(session: ClientSession, world: World) -> None:
             key="TRK",
             type="decision",
             title=big(255, f"Решение {number} "),
-            body=body,
+            body=big(body_of(number)),
         )
         world.decision_nos.append(int(added["no"]))
 
@@ -209,7 +219,7 @@ async def build(session: ClientSession, world: World) -> None:
             key=big_task,
             type="note",
             title=big(255, f"Запись {number} "),
-            body=body,
+            body=big(body_of(number)),
         )
     part = big(16_384)
     await call(
@@ -226,7 +236,10 @@ async def build(session: ClientSession, world: World) -> None:
     for number in range(BULK_TASKS):
         world.bulk.append(
             await new_task(
-                world, big(255, f"Задача {number} "), size=20_000, description_size=65_536
+                world,
+                big(255, f"Задача {number} "),
+                size=body_of(number),
+                description_size=body_of(number),
             )
         )
     for other in world.bulk[:LINKS]:
