@@ -1,11 +1,10 @@
 """`get_project_case`, `get_area_case`, `get_discussion_case`: дело подряд страницами
-(TRK-876, решение TRK~48#5).
+(TRK-876, TRK-877, решение TRK~48#5).
 
 Данные идут сервисами, мимо проверки пределов MCP: прежние записи в базе бывают до 65 536
 знаков. Проверяется то, что обещают описания инструментов: каждая запись ровно один раз,
-порядок записей на странице по возрастанию номера, по умолчанию у проекта и области с
-конца, у обсуждения с начала, `last` и `since`, тело знак в знак, страница не длиннее
-предела ответа.
+порядок записей на странице по возрастанию номера, у всех четырёх с начала, `page: "last"`,
+`order` и отбор `at` в `query`, тело знак в знак, страница не длиннее предела ответа.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -28,7 +27,7 @@ from app.services.auth import Actor
 from conftest import Connect, call
 from test_mcp_entry_pages import ENTRIES, answer_length, body_of
 
-SHORT = 12  # короткие записи в конце дела: страница `last=10` целиком в бюджете
+SHORT = 12  # короткие записи в конце дела: страница `page: "last"` с `limit` 10 целиком в бюджете
 
 TOOLS = ("get_project_case", "get_area_case", "get_discussion_case")
 
@@ -97,12 +96,8 @@ async def test_every_entry_comes_once_from_the_start(
     main_secret: str,
 ) -> None:
     key = await filled(db_session, main_actor, project, tool)
-    # Прямой обход: у обсуждения он по умолчанию, у проекта и области — от даты.
-    first: dict[str, Any] = (
-        {} if tool == "get_discussion_case" else {"since": "2000-01-01T00:00:00Z"}
-    )
     async with mcp_session(main_secret) as session:
-        pages = await walk(session, tool, key, limit=200, **first)
+        pages = await walk(session, tool, key, limit=200)
         assert len(pages) > 3
         found = numbers_of(pages)
         total = pages[0]["total"]
@@ -125,7 +120,7 @@ async def test_every_entry_comes_once_from_the_start(
 
 
 @pytest.mark.parametrize("tool", TOOLS)
-async def test_last_gives_the_newest_and_walks_back(
+async def test_last_page_gives_the_newest_and_walks_back(
     tool: str,
     db_session: AsyncSession,
     main_actor: Actor,
@@ -135,26 +130,28 @@ async def test_last_gives_the_newest_and_walks_back(
 ) -> None:
     key = await filled(db_session, main_actor, project, tool)
     async with mcp_session(main_secret) as session:
-        first = await call(session, tool, key=key, last=10)
+        first = await call(session, tool, key=key, page="last", limit=10)
         total = first["total"]
         assert [item["no"] for item in first["items"]] == list(range(total - 9, total + 1))
-        pages = await walk(session, tool, key, last=100)
+        assert first["shown"] == 10 and first["after"] == 0 and first["next_cursor"] is None
+        assert first["before"] == total - 10 and first["prev_cursor"] is not None
+        # Назад по `prev_cursor`: каждая страница выше предыдущей, вместе — всё дело.
+        pages = [first]
+        while pages[-1]["prev_cursor"] is not None:
+            pages.append(
+                await call(session, tool, key=key, limit=100, cursor=pages[-1]["prev_cursor"])
+            )
         for page in pages:
             nos = [item["no"] for item in page["items"]]
             assert nos == sorted(nos)
+            assert page["before"] + page["shown"] + page["after"] == total
         for newer, older in pairwise(pages):
             assert older["items"][-1]["no"] + 1 == newer["items"][0]["no"]
         assert sorted(numbers_of(pages)) == list(range(1, total + 1))
-        # Без `last` курсор с конца продолжает с конца; прямой курсор вместе с `last` отказ.
-        forward = await call(session, tool, key=key, limit=5, since="2000-01-01T00:00:00Z")
-        refused = await session.call_tool(
-            tool, {"key": key, "last": 5, "cursor": forward["next_cursor"]}
-        )
-        assert refused.is_error
 
 
-@pytest.mark.parametrize("tool", ("get_project_case", "get_area_case"))
-async def test_without_arguments_the_page_is_the_latest_entries(
+@pytest.mark.parametrize("tool", TOOLS)
+async def test_desc_order_reads_from_the_newest(
     tool: str,
     db_session: AsyncSession,
     main_actor: Actor,
@@ -164,28 +161,35 @@ async def test_without_arguments_the_page_is_the_latest_entries(
 ) -> None:
     key = await filled(db_session, main_actor, project, tool)
     async with mcp_session(main_secret) as session:
-        pages = await walk(session, tool, key)
+        pages = await walk(session, tool, key, order="desc", limit=200)
         found = numbers_of(pages)
-        assert pages[0]["items"][-1]["no"] == pages[0]["total"]
-        assert sorted(found) == list(range(1, pages[0]["total"] + 1))
-        assert found[0] > pages[-1]["items"][0]["no"] or len(pages) == 1
+        assert found == sorted(found, reverse=True)
+        assert found == list(range(pages[0]["total"], 0, -1))
+        last = await call(session, tool, key=key, order="desc", page="last", limit=5)
+        assert [item["no"] for item in last["items"]] == [5, 4, 3, 2, 1]
+        assert last["after"] == 0 and last["next_cursor"] is None
 
 
-async def test_the_discussion_reads_from_the_first_entry(
+@pytest.mark.parametrize("tool", TOOLS)
+async def test_the_default_is_the_first_entries_for_every_owner(
+    tool: str,
     db_session: AsyncSession,
     main_actor: Actor,
     project: Project,
     mcp_session: Connect,
     main_secret: str,
 ) -> None:
-    key = await filled(db_session, main_actor, project, "get_discussion_case")
+    key = await filled(db_session, main_actor, project, tool)
     async with mcp_session(main_secret) as session:
-        first = await call(session, "get_discussion_case", key=key)
-        assert first["items"][0]["no"] == 1 and first["items"][0]["type"] == "created"
-        assert first["owner"] == {"address": key, "title": "Обсуждение"}
+        first = await call(session, tool, key=key)
+        assert first["items"][0]["no"] == 1 and first["before"] == 0
+        assert first["prev_cursor"] is None
+        if tool == "get_discussion_case":
+            assert first["items"][0]["type"] == "created"
+            assert first["owner"] == {"address": key, "title": "Обсуждение"}
 
 
-async def test_since_keeps_entries_from_the_moment_in_both_orders(
+async def test_an_at_condition_keeps_entries_from_the_moment_in_both_orders(
     db_session: AsyncSession,
     main_actor: Actor,
     project: Project,
@@ -206,23 +210,22 @@ async def test_since_keeps_entries_from_the_moment_in_both_orders(
         )
     await db_session.execute(text("ALTER TABLE entries ENABLE TRIGGER entries_immutable"))
     await db_session.commit()
-    moment = (base + timedelta(minutes=100)).isoformat()
+    query = f'at: >= "{(base + timedelta(minutes=100)).isoformat()}"'
     async with mcp_session(main_secret) as session:
-        forward = await walk(session, "get_project_case", key, since=moment, limit=200)
+        forward = await walk(session, "get_project_case", key, query=query, limit=200)
         found = numbers_of(forward)
         assert found[0] == 100 and found == list(range(100, found[-1] + 1))
-        total = forward[0]["total"]
-        assert found[-1] == total
-        back = await walk(session, "get_project_case", key, since=moment, last=100)
+        assert forward[0]["total"] == len(found)
+        back = await walk(session, "get_project_case", key, query=query, order="desc", limit=100)
         assert sorted(numbers_of(back)) == found
-        assert back[0]["items"][-1]["no"] == total
+        assert back[0]["items"][0]["no"] == found[-1]
         none = await call(
             session,
             "get_project_case",
             key=key,
-            since=(base + timedelta(days=2000)).isoformat(),
+            query=f'at: > "{(base + timedelta(days=2000)).isoformat()}"',
         )
-        assert none["items"] == [] and none["next_cursor"] is None
+        assert none["items"] == [] and none["next_cursor"] is None and none["total"] == 0
 
 
 async def test_a_decision_carries_its_standing(
@@ -248,7 +251,7 @@ async def test_a_decision_carries_its_standing(
     )
     await db_session.commit()
     async with mcp_session(main_secret) as session:
-        result = await call(session, "get_project_case", key=project.key, last=3)
+        result = await call(session, "get_project_case", key=project.key, page="last", limit=3)
         by_title = {item["title"]: item for item in result["items"]}
         assert by_title["Старое"]["status"] == "superseded"
         assert by_title["Старое"]["superseded_by"] == new.no

@@ -27,6 +27,7 @@ from sqlalchemy import (
     case,
     distinct,
     func,
+    literal,
     null,
     or_,
     select,
@@ -133,6 +134,35 @@ class DecisionFact:
     owner_id: uuid.UUID
     owner: str
     area: str | None
+
+
+def _beyond(boundary: int | None, forward: bool) -> list[ColumnElement[bool]]:
+    """Условие «дальше границы» по номеру записи в названную сторону; без границы — пусто."""
+    if boundary is None:
+        return []
+    return [Entry.no > boundary if forward else Entry.no < boundary]
+
+
+def scope_conditions(
+    owned: ColumnElement[bool],
+    *,
+    nos: Sequence[int] | None = None,
+    types: Sequence[EntryType] | None = None,
+    attribute: str | None = None,
+    text: str | None = None,
+    after_no: int | None = None,
+) -> list[ColumnElement[bool]]:
+    """Условия окна записей: владелец дела и прежние фильтры чтения (TRK-877)."""
+    conditions = [owned, *_filter_conditions(nos=nos, types=types, attribute=attribute, text=text)]
+    if after_no is not None:
+        conditions.append(Entry.no > after_no)
+    return conditions
+
+
+def open_entry_condition() -> ColumnElement[bool]:
+    """Замечание без резолюции или вопрос без ответа: то, что считают `open_remarks` и
+    `open_questions`."""
+    return or_(and_(_IS_QUESTION, _no_answer()), and_(_IS_REMARK, _no_resolution()))
 
 
 def _filter_conditions(
@@ -320,17 +350,10 @@ class EntryRepository:
         nos: Sequence[int] | None = None,
         types: Sequence[EntryType] | None = None,
         after_no: int | None = None,
-        since: datetime | None = None,
-        newest: bool = False,
         limit: int | None = None,
         cursor: str | None = None,
     ) -> Page[Entry]:
         """Страница записей задачи в порядке `no`, с телами и нагрузкой.
-
-        `since` оставляет записи, поданные не раньше момента. `newest` ведёт страницы с
-        конца дела (TRK-848): страница — последние `limit` записей, внутри неё по
-        возрастанию `no`, а курсор ведёт к более старым; курсор такого обхода несёт два
-        ключа, и прямой его не принимает.
 
         Порядок — номер в задаче, а не `(created_at, id)` общей пагинации: записи одной
         транзакции получают одно `created_at`, и только `no` даёт тот порядок, в котором
@@ -346,8 +369,6 @@ class EntryRepository:
             nos=nos,
             types=types,
             after_no=after_no,
-            since=since,
-            newest=newest,
             limit=limit,
             cursor=cursor,
         )
@@ -363,8 +384,6 @@ class EntryRepository:
         exclude_nos: Collection[int] = (),
         after_no: int | None = None,
         limit: int | None = None,
-        since: datetime | None = None,
-        newest: bool = False,
         cursor: str | None = None,
     ) -> Page[Entry]:
         """Страница записей дела проекта в порядке `no` — то же, что `list_page` задачи.
@@ -386,8 +405,6 @@ class EntryRepository:
             text=text,
             exclude_nos=exclude_nos,
             after_no=after_no,
-            since=since,
-            newest=newest,
             limit=limit,
             cursor=cursor,
         )
@@ -403,8 +420,6 @@ class EntryRepository:
         exclude_nos: Collection[int] = (),
         after_no: int | None = None,
         limit: int | None = None,
-        since: datetime | None = None,
-        newest: bool = False,
         cursor: str | None = None,
     ) -> Page[Entry]:
         """Страница записей дела области — те же фильтры, что у дела проекта, включая
@@ -417,8 +432,6 @@ class EntryRepository:
             text=text,
             exclude_nos=exclude_nos,
             after_no=after_no,
-            since=since,
-            newest=newest,
             limit=limit,
             cursor=cursor,
         )
@@ -433,8 +446,6 @@ class EntryRepository:
         text: str | None = None,
         after_no: int | None = None,
         limit: int | None = None,
-        since: datetime | None = None,
-        newest: bool = False,
         cursor: str | None = None,
     ) -> Page[Entry]:
         """Страница записей дела обсуждения — те же фильтры, что у дела области."""
@@ -445,8 +456,6 @@ class EntryRepository:
             attribute=attribute,
             text=text,
             after_no=after_no,
-            since=since,
-            newest=newest,
             limit=limit,
             cursor=cursor,
         )
@@ -463,8 +472,6 @@ class EntryRepository:
         attribute: str | None = None,
         text: str | None = None,
         exclude_nos: Collection[int] = (),
-        since: datetime | None = None,
-        newest: bool = False,
     ) -> Page[Entry]:
         size = resolve_limit(limit)
         statement = self._filtered(
@@ -472,10 +479,6 @@ class EntryRepository:
         )
         if exclude_nos:
             statement = statement.where(Entry.no.not_in(list(exclude_nos)))
-        if since is not None:
-            statement = statement.where(Entry.created_at >= since)
-        if newest:
-            return await self._newest_page(statement, size, after_no=after_no, cursor=cursor)
         boundary = after_no
         if cursor is not None:
             (cursor_no,), _ = decode_sort_cursor(cursor, arity=1)
@@ -490,52 +493,57 @@ class EntryRepository:
         last = page[-1]
         return Page(items=page, next_cursor=encode_sort_cursor([last.no], last.id))
 
-    async def _newest_page(
+    async def window_entries(
         self,
-        statement: Select[Any],
-        size: int,
+        conditions: Sequence[ColumnElement[bool]],
         *,
-        after_no: int | None,
-        cursor: str | None,
-    ) -> Page[Entry]:
-        """Страница с конца: записи с наибольшими `no`, отданные по возрастанию.
+        boundary: int | None,
+        forward: bool,
+        size: int,
+        ascending: bool,
+    ) -> list[Entry]:
+        """Окно записей по номеру: `size` ближайших к `boundary` в сторону `forward`.
 
-        Курсор — `[no самой старой записи страницы, 0]`: следующая страница берёт записи
-        с меньшим `no`. Второй ключ только отличает этот курсор от прямого.
+        Без `boundary` окно начинается с края дела: с самой малой записи при `forward`, с
+        самой большой без него. Отданы они в порядке показа (`ascending`), а не выборки.
         """
-        if after_no is not None:
-            statement = statement.where(Entry.no > after_no)
-        if cursor is not None:
-            (cursor_no, _), _ = decode_sort_cursor(cursor, arity=2)
-            statement = statement.where(Entry.no < cursor_no)
-        rows = list(
-            await self._session.scalars(statement.order_by(Entry.no.desc()).limit(size + 1))
+        statement = select(Entry).where(*conditions, *_beyond(boundary, forward))
+        statement = statement.order_by(Entry.no if forward else Entry.no.desc()).limit(size)
+        rows = list(await self._session.scalars(statement))
+        return rows[::-1] if forward != ascending else rows
+
+    async def window_headings(
+        self,
+        conditions: Sequence[ColumnElement[bool]],
+        *,
+        boundary: int | None,
+        forward: bool,
+        size: int,
+        ascending: bool,
+    ) -> list[EntryHeading]:
+        """То же окно для описи: заголовки без тел."""
+        rows = await self._headings(
+            and_(*conditions, *_beyond(boundary, forward)), limit=size, descending=not forward
         )
-        if len(rows) <= size:
-            return Page(items=rows[::-1], next_cursor=None)
-        page = rows[:size][::-1]
-        return Page(items=page, next_cursor=encode_sort_cursor([page[0].no, 0], page[0].id))
+        return rows[::-1] if forward != ascending else rows
 
-    async def count_for_task(self, task_id: uuid.UUID) -> int:
-        """Сколько записей в деле задачи, всех типов."""
-        statement = select(func.count()).select_from(Entry).where(Entry.task_id == task_id)
-        return int(await self._session.scalar(statement) or 0)
-
-    async def count_for_project(self, project_id: uuid.UUID) -> int:
-        """Сколько записей в деле проекта, всех типов."""
-        return await self._count(Entry.project_id == project_id)
-
-    async def count_for_area(self, area_id: uuid.UUID) -> int:
-        """Сколько записей в деле области, всех типов."""
-        return await self._count(Entry.area_id == area_id)
-
-    async def count_for_discussion(self, discussion_id: uuid.UUID) -> int:
-        """Сколько записей в деле обсуждения, всех типов."""
-        return await self._count(Entry.discussion_id == discussion_id)
-
-    async def _count(self, owned: ColumnElement[bool]) -> int:
-        statement = select(func.count()).select_from(Entry).where(owned)
-        return int(await self._session.scalar(statement) or 0)
+    async def window_position(
+        self,
+        conditions: Sequence[ColumnElement[bool]],
+        *,
+        lowest: int | None,
+        highest: int | None,
+    ) -> tuple[int, int, int]:
+        """Одним запросом: сколько записей подходит под отбор, сколько меньше `lowest` и
+        сколько больше `highest`. Без границ (страница пуста) — только число всех."""
+        below = func.count().filter(Entry.no < lowest) if lowest is not None else literal(0)
+        above = func.count().filter(Entry.no > highest) if highest is not None else literal(0)
+        row = (
+            await self._session.execute(
+                select(func.count(), below, above).select_from(Entry).where(*conditions)
+            )
+        ).one()
+        return int(row[0]), int(row[1] or 0), int(row[2] or 0)
 
     @staticmethod
     def _filtered(
@@ -575,89 +583,6 @@ class EntryRepository:
         вырезаются из нагрузки прямо в запросе — см. `_facts_json`.
         """
         return await self._headings(Entry.task_id == task_id)
-
-    async def heading_page(
-        self,
-        task_id: uuid.UUID,
-        *,
-        types: Sequence[EntryType] | None = None,
-        after_no: int | None = None,
-        only_open: bool = False,
-        limit: int,
-        cursor: str | None = None,
-    ) -> Page[EntryHeading]:
-        """Страница описи дела задачи без тел, в порядке `no`, и число всех подобранных.
-
-        `total` — число записей по отбору (`types`, `after_no`, `only_open`) на момент
-        чтения, курсор его не сужает. `only_open` оставляет замечания без резолюции и
-        вопросы без ответа — те же, что считают `open_remarks` и `open_questions`.
-        Курсор — тот же `encode_sort_cursor`, что у страницы с телами.
-        """
-        conditions: list[ColumnElement[bool]] = [Entry.task_id == task_id]
-        if types is not None:
-            conditions.append(Entry.type.in_(list(types)))
-        if after_no is not None:
-            conditions.append(Entry.no > after_no)
-        if only_open:
-            conditions.append(
-                or_(and_(_IS_QUESTION, _no_answer()), and_(_IS_REMARK, _no_resolution()))
-            )
-        total = int(
-            await self._session.scalar(select(func.count()).select_from(Entry).where(*conditions))
-            or 0
-        )
-        if cursor is not None:
-            (cursor_no,), _ = decode_sort_cursor(cursor, arity=1)
-            conditions.append(Entry.no > cursor_no)
-        rows = await self._headings(and_(*conditions), limit=limit + 1)
-        if len(rows) <= limit:
-            return Page(items=rows, next_cursor=None, total=total)
-        shown = rows[:limit]
-        last = await self._session.scalar(
-            select(Entry.id).where(Entry.task_id == task_id, Entry.no == shown[-1].no)
-        )
-        assert last is not None
-        return Page(items=shown, next_cursor=encode_sort_cursor([shown[-1].no], last), total=total)
-
-    async def owned_heading_page(
-        self,
-        owned: ColumnElement[bool],
-        *,
-        nos: Sequence[int] | None = None,
-        types: Sequence[EntryType] | None = None,
-        text: str | None = None,
-        exclude_nos: Collection[int] = (),
-        after_no: int | None = None,
-        limit: int,
-        cursor: str | None = None,
-    ) -> Page[EntryHeading]:
-        """Страница описи дела проекта или области без тел, в порядке `no`, и число всех
-        подобранных: те же отборы, что у `list_project_page`, и та же форма, что у
-        `heading_page` задачи.
-
-        `owned` — условие владельца дела (`Entry.project_id == …` или `Entry.area_id == …`).
-        `total` — число записей по отбору на момент
-        чтения, курсор его не сужает.
-        """
-        conditions = [owned, *_filter_conditions(nos=nos, types=types, text=text)]
-        if exclude_nos:
-            conditions.append(Entry.no.not_in(list(exclude_nos)))
-        if after_no is not None:
-            conditions.append(Entry.no > after_no)
-        total = int(
-            await self._session.scalar(select(func.count()).select_from(Entry).where(*conditions))
-            or 0
-        )
-        if cursor is not None:
-            (cursor_no,), _ = decode_sort_cursor(cursor, arity=1)
-            conditions.append(Entry.no > cursor_no)
-        rows = await self._headings(and_(*conditions), limit=limit + 1)
-        if len(rows) <= limit:
-            return Page(items=rows, next_cursor=None, total=total)
-        shown = rows[:limit]
-        last = await self._session.scalar(select(Entry.id).where(owned, Entry.no == shown[-1].no))
-        assert last is not None
-        return Page(items=shown, next_cursor=encode_sort_cursor([shown[-1].no], last), total=total)
 
     async def project_headings(self, project_id: uuid.UUID) -> list[EntryHeading]:
         """Опись дела проекта для `get_project`: те же строки, что у задачи, но без решений и
@@ -884,7 +809,11 @@ class EntryRepository:
         return (await self._session.scalar(statement)) or 0
 
     async def _headings(
-        self, owned: ColumnElement[bool], *, limit: int | None = None
+        self,
+        owned: ColumnElement[bool],
+        *,
+        limit: int | None = None,
+        descending: bool = False,
     ) -> list[EntryHeading]:
         statement = (
             select(
@@ -898,7 +827,7 @@ class EntryRepository:
                 _facts_json().label("facts"),
             )
             .where(owned)
-            .order_by(Entry.no)
+            .order_by(Entry.no.desc() if descending else Entry.no)
         )
         if limit is not None:
             statement = statement.limit(limit)

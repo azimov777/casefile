@@ -1,5 +1,5 @@
-"""Общая часть инструментов «дело подряд» (TRK-848, решение TRK~48#5): `get_task_case` и
-три последующих (`get_discussion_case`, `get_project_case`, `get_area_case`, TRK-876).
+"""Общая часть инструментов «дело подряд» (TRK-848, TRK-876, TRK-877): `get_task_case` и
+три последующих (`get_discussion_case`, `get_project_case`, `get_area_case`).
 
 Запись дела подряд — `CaseEntryView`: то, что агент читает как ленту (номер, тип, автор,
 время, заголовок, тело, нагрузка, ссылки), без полей, которые у всей страницы одни и те же
@@ -7,64 +7,27 @@
 бюджету знаков, как у `read_entries` (`entry_pages.py`): тело режется по H, обрезка
 объявлена `body_truncated` и `body_length`, остаток читает `read_entries` с `body_from`.
 
-Порядок: по умолчанию от старых к новым, `next_cursor` ведёт к более новым. С `last: N`
-страница — последние N записей по возрастанию номера, `next_cursor` ведёт к более старым.
-`since` оставляет записи не раньше даты и годится в обоих порядках; вместе с `next_cursor`
-его присылают снова.
+Окно чтения — порядок, начало, курсор и отбор `query` — одно у всех восьми инструментов
+дела (`app/services/case_window.py`); числа `total`, `shown`, `before`, `after` и курсоры
+ответа считаются по записям, что вошли в страницу.
 """
 
-import uuid
 from collections.abc import Callable, Sequence
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Any
 
 from pydantic import BaseModel, Field, JsonValue, SerializerFunctionWrapHandler, model_serializer
 
-from app.db.pagination import MAX_PAGE_SIZE, MIN_PAGE_SIZE, encode_sort_cursor
 from app.mcp.enums import DecisionStatusSchema, EntryTypeSchema
 from app.mcp.response_size import compact_json, length
-from app.mcp.tools.case.entry_pages import PAGE_RESERVE, EntryPageView, entries_page
+from app.mcp.tools.case.entry_pages import EntryPageView, fit_entries
 from app.mcp.tools.case.views import EntryView, RefView
-from app.mcp.views import AttachedFileView, AuthorView, PageView
+from app.mcp.views import AttachedFileView, AuthorView
 
-__all__ = [
-    "CASE_ORDER_NOTE",
-    "CaseEntryView",
-    "LastArg",
-    "SinceArg",
-    "case_entry",
-    "case_page",
-    "header_reserve",
-]
+__all__ = ["WINDOW_RESERVE", "CaseEntryView", "case_entry", "fit_case", "header_reserve"]
 
-LastArg = Annotated[
-    int | None,
-    Field(
-        ge=MIN_PAGE_SIZE,
-        le=MAX_PAGE_SIZE,
-        description=(
-            "The latest entries first: a page of the last N entries, in the order of their "
-            "numbers, and `next_cursor` leads to older ones. Takes the place of `limit`, "
-            f"from {MIN_PAGE_SIZE} to {MAX_PAGE_SIZE}; the next pages go with the same `last`"
-        ),
-    ),
-]
-
-SinceArg = Annotated[
-    datetime | None,
-    Field(
-        description=(
-            "Only entries filed at or after this moment, ISO 8601 with a time zone, e.g. "
-            "`2026-11-30T00:00:00Z`; the next pages go with the same `since`"
-        ),
-    ),
-]
-
-#: Фраза о порядке для описаний инструментов «дело подряд»: одна на все четыре.
-CASE_ORDER_NOTE = (
-    "Entries come one after another from the oldest to the newest, and `next_cursor` leads "
-    "to newer ones; `last` turns it round, and `since` keeps the entries from a date on"
-)
+#: Служебные поля окна: два курсора (до 200 знаков каждый) и четыре числа.
+WINDOW_RESERVE = 600
 
 
 class CaseEntryView(BaseModel):
@@ -132,27 +95,16 @@ def case_entry(view: EntryPageView) -> CaseEntryView:
 
 def header_reserve(header: BaseModel) -> int:
     """Знаков, которые страница отдаёт под шапку: служебные поля плюс сама шапка."""
-    return PAGE_RESERVE + length(compact_json(header))
+    return WINDOW_RESERVE + length(compact_json(header))
 
 
-def case_page[RowT](
+def fit_case[RowT](
     rows: Sequence[RowT],
     make: Callable[[RowT], EntryView],
     *,
-    service_cursor: str | None,
     reserve: int,
-    newest: bool,
-) -> PageView[CaseEntryView]:
-    """Страница ленты по бюджету знаков; `newest` — страница с конца дела."""
-    return entries_page(
-        rows,
-        make,
-        service_cursor=service_cursor,
-        cursor_key=lambda view: view.no,
-        reserve=reserve,
-        newest=newest,
-        cursor_of=(
-            (lambda view: encode_sort_cursor([view.no, 0], uuid.UUID(view.id))) if newest else None
-        ),
-        shape=case_entry,
-    )
+    trim_head: bool,
+) -> list[CaseEntryView]:
+    """Записи окна, что вошли в бюджет знаков, в виде ленты, в порядке показа."""
+    shown, _ = fit_entries(rows, make, reserve=reserve, newest=trim_head, shape=case_entry)
+    return [case_entry(view) for view in shown]

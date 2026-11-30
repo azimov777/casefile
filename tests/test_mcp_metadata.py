@@ -372,7 +372,10 @@ async def test_shared_arguments_are_described_once_for_the_whole_server(
             if name in SHARED_ARGUMENTS and name != "key":
                 seen[name].add(schema.get("description") or "")
 
-    assert all(len(texts) == 1 for texts in seen.values()), dict(seen)
+    # Окно чтения дела (TRK-877) называет наибольший `limit` метода и два курсора: у `limit`
+    # три описания — общее, с телами и опись, у `cursor` — общее и окна.
+    variants = {"limit": 3, "cursor": 2}
+    assert all(len(texts) <= variants.get(name, 1) for name, texts in seen.items()), dict(seen)
 
 
 async def test_add_summary_does_not_repeat_the_instructions_rule_on_when_to_file(

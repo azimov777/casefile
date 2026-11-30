@@ -5,12 +5,20 @@ from typing import Annotated
 from pydantic import Field
 
 from app.domain.case import HEADING_PAGE_LIMIT
-from app.mcp.arguments import CursorArg, LimitArg, TaskKeyArg
-from app.mcp.tools.case.arguments import AfterNoArg, EntryTypesArg
+from app.mcp.arguments import TaskKeyArg
+from app.mcp.tools.case.arguments import (
+    AfterNoArg,
+    EntryQueryArg,
+    EntryTypesArg,
+    HeadingsLimitArg,
+    OrderArg,
+    PageArg,
+    WindowCursorArg,
+)
 from app.mcp.tools.case.views import EntryRowView, entry_row
 from app.mcp.toolset import READ_ONLY, Toolset
-from app.mcp.views import CountedPageView
-from app.services import case as case_service
+from app.mcp.views import WindowView, position_fields
+from app.services import case_window
 from app.services import tasks as tasks_service
 
 OpenArg = Annotated[
@@ -31,9 +39,12 @@ def register(tools: Toolset) -> None:
         types: EntryTypesArg = None,
         after_no: AfterNoArg = None,
         open: OpenArg = False,
-        limit: LimitArg = None,
-        cursor: CursorArg = None,
-    ) -> CountedPageView[EntryRowView]:
+        query: EntryQueryArg = None,
+        order: OrderArg = "asc",
+        page: PageArg = "first",
+        limit: HeadingsLimitArg = None,
+        cursor: WindowCursorArg = None,
+    ) -> WindowView[EntryRowView]:
         """Lists the entries of one task's case by pages, without bodies, in number order.
 
         A row is `no`, `type`, `author`, `created_at`, `title` and `target`, what the entry
@@ -52,18 +63,33 @@ def register(tools: Toolset) -> None:
             size = await tools.page_limit(session, limit)
             if not limit:
                 size = min(size, HEADING_PAGE_LIMIT)
-            listed = await case_service.list_headings(
-                session,
-                task,
-                actor=actor,
+            request = case_window.window(
+                kind="list_task_entries",
+                owner=task.key,
+                order=order,
+                start=page,
+                cursor=cursor,
+                size=size,
+                max_size=HEADING_PAGE_LIMIT,
+                query=query,
                 types=types,
                 after_no=after_no,
                 only_open=open,
-                limit=size,
-                cursor=cursor,
             )
-            return CountedPageView(
-                items=[entry_row(row.heading, row.target) for row in listed.items],
-                next_cursor=listed.next_cursor,
-                total=listed.total or 0,
+            found = await case_window.heading_window(
+                session,
+                task,
+                actor=actor,
+                request=request,
+                query=query,
+                types=types,
+                after_no=after_no,
+                only_open=open,
+            )
+            place = await case_window.position(
+                session, found.conditions, request, [row.heading.no for row in found.items]
+            )
+            return WindowView[EntryRowView](
+                items=[entry_row(row.heading, row.target) for row in found.items],
+                **position_fields(place),
             )

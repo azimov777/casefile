@@ -10,8 +10,10 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
+from app.db.pagination import MAX_PAGE_SIZE, MIN_PAGE_SIZE
 from app.domain import write_limits as limits
-from app.domain.case import EntryType
+from app.domain.case import HEADING_PAGE_LIMIT, EntryType
+from app.domain.entry_search import ENTRY_EXAMPLES
 from app.mcp.arguments import text_field
 from app.mcp.enums import EntryTypeSchema, VerdictOutcomeSchema
 
@@ -276,5 +278,81 @@ EntryTextArg = Annotated[
     Field(
         min_length=1,
         description="Only entries whose title or body contains this substring, ignoring case",
+    ),
+]
+
+
+# --- Окно чтения дела (TRK-877) -----------------------------------------------------------
+
+#: Описание `query` записей дела: язык `search_tasks`, свои поля. Примеры берутся из
+#: `ENTRY_EXAMPLES` и прогоняются разбором в тесте.
+ENTRY_QUERY_DESCRIPTION = (
+    "Selection of entries in the language of `search_tasks`, with the fields of an entry: "
+    "`type` (`=`, `!=`, `in`), `author` (adds `~`), `no` (adds `>`, `>=`, `<`, `<=`), `at`, "
+    "the time filed, ISO 8601 in quotes (`=`, `!=`, `>`, `>=`, `<`, `<=`), `text`, a "
+    "substring of title or body (`~`, `!~`), and `in_force` (`true` or `false`, in a project's "
+    "or an area's case only). Conditions join with `and`, `or` and parentheses. Examples: "
+    + "; ".join(f"`{example}`" for example in ENTRY_EXAMPLES)
+    + ". Joined by `and` with the other filters of the call"
+)
+
+EntryQueryArg = Annotated[
+    str | None,
+    Field(description=ENTRY_QUERY_DESCRIPTION),
+]
+
+OrderArg = Annotated[
+    Literal["asc", "desc"],
+    Field(
+        description=(
+            "`asc` (default): from the oldest entry to the newest; `desc`: from the newest. "
+            "A `cursor` belongs to the `order` it came with"
+        )
+    ),
+]
+
+PageArg = Annotated[
+    Literal["first", "last"],
+    Field(
+        description=(
+            "`first` (default) starts at the beginning in the chosen order; `last` starts at "
+            "its end, so with `limit` N it is the last N entries. Ignored with `cursor`"
+        )
+    ),
+]
+
+
+def _limit_description(largest: int, *, budget: bool) -> str:
+    """Описание `limit` метода: наибольшее число названо, сверх него `invalid_page_size`."""
+    shortened = (
+        "A page is filled by characters, so it may hold fewer: `limit` is the upper bound. "
+        if budget
+        else "A page holds exactly `limit` rows unless the selection ends. "
+    )
+    return (
+        f"Most entries on the page, from {MIN_PAGE_SIZE} to {largest}; more is refused "
+        f"with `invalid_page_size` and `max` in `details`. {shortened}Without a value, the "
+        "installation's default"
+    )
+
+
+#: Метод с телами записей: страница набирается по бюджету знаков.
+BodiesLimitArg = Annotated[
+    int | None, Field(description=_limit_description(MAX_PAGE_SIZE, budget=True))
+]
+
+#: Опись: строк на странице не больше `HEADING_PAGE_LIMIT`.
+HeadingsLimitArg = Annotated[
+    int | None, Field(description=_limit_description(HEADING_PAGE_LIMIT, budget=False))
+]
+
+
+WindowCursorArg = Annotated[
+    str | None,
+    Field(
+        description=(
+            "`next_cursor` or `prev_cursor` of a page of the same call; without it, the page "
+            "that `page` names"
+        )
     ),
 ]

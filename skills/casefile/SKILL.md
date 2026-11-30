@@ -40,9 +40,12 @@ in `last_entries` (no bodies); the case itself is read as below:
   `list_task_entries(key="TRK-42")`; `open=true` keeps unresolved remarks and unanswered questions;
 - the case as a run of entries under a short header (the latest summary cut to its next step and
   blockers) — `get_task_case(key="TRK-42")`, from the oldest entry to the newest, page by page
-  with `next_cursor`; the filter is a parameter, not a filter by type: `last=10` gives the
-  latest 10 entries, in reading order, and its `next_cursor` leads to older ones, `since="2026-11-30T00:00:00Z"`
-  keeps entries from that moment on (send `last` or `since` again with `next_cursor`);
+  with `next_cursor`; one window for every case and list: `order="desc"` starts from the newest,
+  `page="last"` starts at the end (with `limit=10` it is the latest ten), `query` selects entries
+  in the language of `search_tasks` over `type`, `author`, `no`, `at` and `text`
+  (`query='type: decision and at: >= "2026-11-30T00:00:00Z"'`), `limit` is the most entries on
+  a page; the answer counts `total`, `shown`, `before` and `after`, and `prev_cursor` goes back
+  (send the same `query` and `order` with a cursor);
   by type or number — `read_entries`;
 - entries newer than the summary — `read_entries(key="TRK-42", after_no=<state.last_summary.no>)`;
 - decisions and attempts, failed ones included — `read_entries(key="TRK-42", types=["decision", "attempt"])`;
@@ -86,10 +89,7 @@ in `last_entries` (no bodies); the case itself is read as below:
 - a case of a project, an area or a discussion as a run of entries, the way `get_task_case`
   reads a task's: `get_discussion_case(key="TRK~7")` from the first entry to the last, page by
   page with `next_cursor`; `get_project_case(key="TRK")` and `get_area_case(key="TRK/importer")`
-  hold hundreds of entries, so a call with no `last`, `since` or `cursor` gives the newest ones,
-  and `next_cursor` leads to older ones (`last=10` takes the latest ten in reading order;
-  `since="2026-11-30T00:00:00Z"` alone goes forward from that date; send `last` or `since` again
-  with `next_cursor`). A decision or finding shows its `status`. Entries by type, number, status
+  take the same window. A decision or finding shows its `status`. Entries by type, number, status
   or text — `read_project_entries`.
 
 **Read the knowledge of the project.** What the work must follow is kept in cases of two

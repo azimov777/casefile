@@ -30,7 +30,7 @@ from app.mcp.response_size import RESPONSE_LIMIT, compact_json, length
 from app.mcp.tools.case.views import EntryView
 from app.mcp.views import PageView, page
 
-__all__ = ["EntryPageView", "entries_page", "page_entry"]
+__all__ = ["PAGE_RESERVE", "EntryPageView", "entries_page", "fit_entries", "page_entry"]
 
 #: Служебные поля страницы: `next_cursor` (до ≈ 100 знаков), у ленты ещё `head`.
 PAGE_RESERVE = 300
@@ -136,29 +136,20 @@ def _size(view: Any) -> int:
     return length(compact_json(view)) + 1
 
 
-def entries_page[RowT](
+def fit_entries[RowT](
     rows: Sequence[RowT],
     make: Callable[[RowT], EntryView],
     *,
-    service_cursor: str | None,
-    cursor_key: Callable[[EntryPageView], int],
     body_from: int = 0,
     reserve: int = PAGE_RESERVE,
     newest: bool = False,
-    cursor_of: Callable[[EntryPageView], str] | None = None,
     shape: Callable[[EntryPageView], Any] = lambda view: view,
-) -> PageView[Any]:
-    """Страница записей по бюджету знаков.
+) -> tuple[list[EntryPageView], int]:
+    """Записи страницы, что вошли в бюджет знаков, в порядке `rows`, и число всех `rows`.
 
-    `rows` — записи, которые отдал сервис по `limit`; `make` строит запись ответа;
-    `cursor_key` — число, по которому курсор страницы ведёт дальше (`no` в деле, `seq` в
-    ленте). Если вошли не все строки, курсор встаёт на последнюю вошедшую, иначе остаётся
-    курсор сервиса.
-
-    `newest` — страница с конца дела (`get_task_case` с `last`): строки идут по возрастанию,
-    но бюджет набирается от новых к старым, всегда входит самая новая, а курсор встаёт на
-    самую старую вошедшую и строится `cursor_of`. `shape` приводит запись к виду ответа
-    инструмента; размер считается по нему.
+    `newest` — бюджет набирается с конца `rows`, а не с начала: так страница «с конца дела»
+    всегда несёт самую близкую к границе запись. Первая запись входит всегда, а если она
+    одна не влезает, её тексты режутся по ступеням `SHRINK_STEPS`.
     """
     budget = RESPONSE_LIMIT - reserve
     bases = [make(row) for row in rows]
@@ -181,12 +172,30 @@ def entries_page[RowT](
     shown = views[:count]
     if newest:
         shown.reverse()
-    if count < len(views):
-        edge = shown[0] if newest else shown[-1]
-        if cursor_of is not None:
-            next_cursor = cursor_of(edge)
-        else:
-            next_cursor = encode_sort_cursor([cursor_key(edge)], uuid.UUID(edge.id))
+    return shown, len(views)
+
+
+def entries_page[RowT](
+    rows: Sequence[RowT],
+    make: Callable[[RowT], EntryView],
+    *,
+    service_cursor: str | None,
+    cursor_key: Callable[[EntryPageView], int],
+    body_from: int = 0,
+    reserve: int = PAGE_RESERVE,
+    shape: Callable[[EntryPageView], Any] = lambda view: view,
+) -> PageView[Any]:
+    """Страница записей по бюджету знаков.
+
+    `rows` — записи, которые отдал сервис по `limit`; `make` строит запись ответа;
+    `cursor_key` — число, по которому курсор страницы ведёт дальше (`no` в деле, `seq` в
+    ленте). Если вошли не все строки, курсор встаёт на последнюю вошедшую, иначе остаётся
+    курсор сервиса. `shape` приводит запись к виду ответа инструмента; размер считается по нему.
+    """
+    shown, total = fit_entries(rows, make, body_from=body_from, reserve=reserve, shape=shape)
+    if len(shown) < total:
+        edge = shown[-1]
+        next_cursor = encode_sort_cursor([cursor_key(edge)], uuid.UUID(edge.id))
     else:
         next_cursor = service_cursor
     return page([shape(view) for view in shown], next_cursor=next_cursor)

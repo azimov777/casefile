@@ -277,6 +277,42 @@ class CountedPageView[ItemT](PageView[ItemT]):
     )
 
 
+class PositionView(BaseModel):
+    """Where a page stands in the selection: counts and cursors, in the order shown."""
+
+    total: int = Field(description="How many entries match the selection at the moment of reading")
+    shown: int = Field(description="How many entries this page holds")
+    before: int = Field(description="How many matching entries come before this page")
+    after: int = Field(description="How many matching entries come after this page")
+    next_cursor: str | None = Field(
+        description=(
+            "Cursor of the page after this one, sent back as `cursor` with the same other "
+            "arguments; `null` means this page is the last one, and `after` is 0"
+        )
+    )
+    prev_cursor: str | None = Field(
+        description="Cursor of the page before this one; `null` only when `before` is 0"
+    )
+
+
+class WindowView[ItemT](PositionView):
+    """A page of entries and its place in the selection."""
+
+    items: list[ItemT]
+
+
+def position_fields(place: Any) -> dict[str, Any]:
+    """Числа и курсоры страницы (`app.services.case_window.Position`) полями ответа."""
+    return {
+        "total": place.total,
+        "shown": place.shown,
+        "before": place.before,
+        "after": place.after,
+        "next_cursor": place.next_cursor,
+        "prev_cursor": place.prev_cursor,
+    }
+
+
 def page[ItemT](items: Iterable[ItemT], *, next_cursor: str | None) -> PageView[ItemT]:
     """Страница выдачи. Форма одна у всех инструментов, которые её отдают.
 

@@ -2,25 +2,35 @@
 номерам, типам, имени атрибута, статусу, подстроке и «после»."""
 
 from app.db.models.area import Area
+from app.db.models.discussion import Discussion
+from app.db.models.entry import Entry
 from app.domain.discussions import is_discussion_address
-from app.mcp.arguments import CaseAddressArg, CursorArg, LimitArg
+from app.mcp.arguments import CaseAddressArg
 from app.mcp.tools.case.arguments import (
     AfterNoArg,
     AttributeArg,
+    BodiesLimitArg,
     BodyFromArg,
     EntryNosArg,
+    EntryQueryArg,
     EntryTextArg,
     EntryTypesArg,
     InForceArg,
+    OrderArg,
+    PageArg,
+    WindowCursorArg,
 )
-from app.mcp.tools.case.entry_pages import EntryPageView, entries_page
-from app.mcp.tools.case.views import entry
+from app.mcp.tools.case.case_pages import WINDOW_RESERVE
+from app.mcp.tools.case.entry_pages import EntryPageView, fit_entries
+from app.mcp.tools.case.views import EntryView, entry
 from app.mcp.toolset import READ_ONLY, Toolset
-from app.mcp.views import PageView
+from app.mcp.views import WindowView, position_fields
 from app.services import areas as areas_service
 from app.services import case as case_service
+from app.services import case_window
 from app.services import discussions as discussions_service
 from app.services import files as files_service
+from app.services.decisions import CaseOwner
 
 
 def register(tools: Toolset) -> None:
@@ -36,10 +46,13 @@ def register(tools: Toolset) -> None:
         text: EntryTextArg = None,
         in_force: InForceArg = None,
         after_no: AfterNoArg = None,
+        query: EntryQueryArg = None,
+        order: OrderArg = "asc",
+        page: PageArg = "first",
         body_from: BodyFromArg = 0,
-        limit: LimitArg = None,
-        cursor: CursorArg = None,
-    ) -> PageView[EntryPageView]:
+        limit: BodiesLimitArg = None,
+        cursor: WindowCursorArg = None,
+    ) -> WindowView[EntryPageView]:
         """Returns the entry bodies of a project's, area's or discussion's case, payload
         included, ordered by entry number.
 
@@ -64,69 +77,75 @@ def register(tools: Toolset) -> None:
         async with runtime.call() as (session, actor):
             if is_discussion_address(key):
                 discussion = await discussions_service.get_discussion(session, key)
-                found = await case_service.list_discussion_entries(
-                    session,
-                    discussion,
-                    actor=actor,
-                    nos=nos,
-                    types=types,
-                    attribute=attribute,
-                    text=text,
-                    in_force=in_force,
-                    after_no=after_no,
-                    limit=await tools.page_limit(session, limit),
-                    cursor=cursor,
-                )
-                attached = await files_service.entry_attachments(session, found.items)
-                titles = await case_service.entry_ref_titles(session, found.items, actor=actor)
-                return entries_page(
-                    found.items,
-                    lambda item: entry(
-                        item,
-                        discussion=discussion.address,
-                        titles=titles,
-                        files=attached.get(item.id),
-                    ),
-                    service_cursor=found.next_cursor,
-                    cursor_key=lambda view: view.no,
-                    body_from=body_from,
-                )
-            owner = await areas_service.get_owner(session, key)
-            listed = await case_service.list_project_entries(
-                session,
-                owner,
-                actor=actor,
+                case_owner: CaseOwner | Discussion = discussion
+                address = discussion.address
+            else:
+                case_owner = await areas_service.get_owner(session, key)
+                address = key
+            request = case_window.window(
+                kind="read_project_entries",
+                owner=address,
+                order=order,
+                start=page,
+                cursor=cursor,
+                size=await tools.page_limit(session, limit),
+                query=query,
                 nos=nos,
                 types=types,
                 attribute=attribute,
                 text=text,
                 in_force=in_force,
                 after_no=after_no,
-                limit=await tools.page_limit(session, limit),
-                cursor=cursor,
             )
-            attached = await files_service.entry_attachments(session, listed.items)
-            titles = await case_service.entry_ref_titles(session, listed.items, actor=actor)
-            return entries_page(
-                listed.items,
-                lambda item: (
-                    entry(
+            found = await case_window.owner_window(
+                session,
+                case_owner,
+                actor=actor,
+                request=request,
+                query=query,
+                nos=nos,
+                types=types,
+                attribute=attribute,
+                text=text,
+                in_force=in_force,
+                after_no=after_no,
+            )
+            attached = await files_service.entry_attachments(session, found.items)
+            titles = await case_service.entry_ref_titles(session, found.items, actor=actor)
+
+            def make(item: Entry) -> EntryView:
+                if isinstance(case_owner, Discussion):
+                    return entry(
                         item,
-                        area=owner.address,
-                        standing=listed.standings.get(item.no),
+                        discussion=case_owner.address,
                         titles=titles,
                         files=attached.get(item.id),
                     )
-                    if isinstance(owner, Area)
-                    else entry(
+                standing = found.standings.get(item.no)
+                if isinstance(case_owner, Area):
+                    return entry(
                         item,
-                        project_key=owner.key,
-                        standing=listed.standings.get(item.no),
+                        area=case_owner.address,
+                        standing=standing,
                         titles=titles,
                         files=attached.get(item.id),
                     )
-                ),
-                service_cursor=listed.next_cursor,
-                cursor_key=lambda view: view.no,
+                return entry(
+                    item,
+                    project_key=case_owner.key,
+                    standing=standing,
+                    titles=titles,
+                    files=attached.get(item.id),
+                )
+
+            shown, _ = fit_entries(
+                found.items,
+                make,
                 body_from=body_from,
+                reserve=WINDOW_RESERVE,
+                newest=request.trim_head,
             )
+            place = await case_window.position(
+                session, found.conditions, request, [view.no for view in shown]
+            )
+            return WindowView[EntryPageView](items=shown, **position_fields(place))
