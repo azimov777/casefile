@@ -10,7 +10,7 @@ MCP-сервер для агентов; в `ui/` — интерфейс чело
 2. `get_project(key="TRK")` — карточка проекта и числа; действующие решения и находки проекта
    (что строим и почему, как строим — стек, слои, коммиты) — страницами:
    `list_project_entries(key="TRK", types=["decision", "finding"], in_force=true)`; области —
-   `list_areas(key="TRK")`; протокол выполнения задачи — TRK#233;
+   `list_areas(key="TRK")`; протокол выполнения задачи — TRK#314;
 3. знание своей части: `list_project_entries(key="TRK/<область>", types=["decision", "finding"],
    in_force=true)` (область задачи — поле `area` в `get_task`; для `ui/` — области `TRK/ui-…`);
    тела записей — `read_project_entries(key=..., nos=[…])`;
