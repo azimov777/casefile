@@ -1,14 +1,17 @@
 """Инструмент `set_attribute`: завести атрибут проекта или области или изменить его
 значение."""
 
+from collections.abc import Iterable
 from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from app.mcp.arguments import CaseOwnerKeyArg, IdempotencyKeyArg
+from app.domain import write_limits as limits
+from app.mcp.arguments import CaseOwnerKeyArg, IdempotencyKeyArg, text_field
 from app.mcp.idempotency import Once
 from app.mcp.tools.registries.arguments import AttributeNameArg
 from app.mcp.toolset import IDEMPOTENT_TASK_UPDATE, Toolset
+from app.mcp.views import OverLimitMarked, over_limit_views
 from app.services import areas as areas_service
 from app.services import attributes as attributes_service
 from app.services.attributes import AttributeSet
@@ -16,23 +19,19 @@ from app.services.case import owner_name
 
 AttributeValueArg = Annotated[
     str,
-    Field(
-        description=(
-            "Attribute value: plain text up to 1000 characters, stored as sent and not "
-            "interpreted by the tracker; a longer one is refused with "
-            "`attribute_value_too_long`"
-        )
+    text_field(
+        "Attribute value: plain text, stored as sent and not interpreted by the tracker",
+        limits.ATTRIBUTE_VALUE,
     ),
 ]
 
 AttributeSetReasonArg = Annotated[
     str | None,
-    Field(
-        description=(
-            "Why the value changes. Required when the attribute already exists with "
-            "another value (`attribute_reason_required` otherwise); optional when the "
-            "call creates it. Filed in the entry with the previous and the new value"
-        )
+    text_field(
+        "Why the value changes. Required when the attribute already exists with "
+        "another value (`attribute_reason_required` otherwise); optional when the "
+        "call creates it. Filed in the entry with the previous and the new value",
+        limits.REASON,
     ),
 ]
 
@@ -40,7 +39,7 @@ AttributeSetReasonArg = Annotated[
 # Ответ: имя в хранимом написании и номер подшитой записи. Значение агент прислал сам,
 # но оно остаётся в ответе: без него «ничего не подшито» (`no: null`) не отличить от
 # «подшито не то».
-class AttributeSetView(BaseModel):
+class AttributeSetView(OverLimitMarked):
     """Attribute after the call; the project or area with all attributes is returned
     by `get_project`.
     """
@@ -56,13 +55,16 @@ class AttributeSetView(BaseModel):
     )
 
 
-def attribute_set(result: AttributeSet, *, project_key: str) -> AttributeSetView:
+def attribute_set(
+    result: AttributeSet, *, project_key: str, over_limit: Iterable[limits.OverLimit] = ()
+) -> AttributeSetView:
     """Ответ `set_attribute`: атрибут после вызова и номер записи, если она подшита."""
     return AttributeSetView(
         project_key=project_key,
         name=result.attribute.name,
         value=result.attribute.value,
         no=None if result.entry is None else result.entry.no,
+        over_limit=over_limit_views(over_limit),
     )
 
 
@@ -95,12 +97,16 @@ def register(tools: Toolset) -> None:
         """
         async with runtime.call() as (session, actor):
             owner = await areas_service.get_owner(session, key)
+            check = limits.WriteLimits()
+            check.text("value", value, limits.ATTRIBUTE_VALUE)
+            check.text("reason", reason, limits.REASON)
+            marks = check.finish(key=owner_name(owner))
 
             async def put() -> AttributeSetView:
                 result = await attributes_service.set_attribute(
                     session, owner, actor=actor, name=name, value=value, reason=reason
                 )
-                return attribute_set(result, project_key=owner_name(owner))
+                return attribute_set(result, project_key=owner_name(owner), over_limit=marks)
 
             return await Once.of(set_attribute, session, actor, idempotency_key).run(
                 result=AttributeSetView,

@@ -4,7 +4,8 @@ from typing import Annotated
 
 from pydantic import Field
 
-from app.mcp.arguments import TaskKeyArg
+from app.domain import write_limits as limits
+from app.mcp.arguments import TaskKeyArg, text_field
 from app.mcp.enums import TaskStatusSchema
 from app.mcp.tools.tasks.views import MutationView, mutation
 from app.mcp.toolset import FILING, Toolset
@@ -12,14 +13,13 @@ from app.services import tasks as tasks_service
 
 ReasonArg = Annotated[
     str | None,
-    Field(
-        description=(
-            "Why the task moves. Required for any step back along `backlog < open < "
-            "in_progress < done` and for `cancelled` (`transition_reason_required` "
-            "otherwise), optional elsewhere. Filed in the `status_changed` entry as text "
-            "only: a wait is held by its carrier — an open question of an attached "
-            "discussion, `blocked_by` or `not_before` — and not by the reason"
-        )
+    text_field(
+        "Why the task moves. Required for any step back along `backlog < open < "
+        "in_progress < done` and for `cancelled` (`transition_reason_required` "
+        "otherwise), optional elsewhere. Filed in the `status_changed` entry as text "
+        "only: a wait is held by its carrier — an open question of an attached "
+        "discussion, `blocked_by` or `not_before` — and not by the reason",
+        limits.REASON,
     ),
 ]
 
@@ -64,7 +64,10 @@ def register(tools: Toolset) -> None:
         """
         async with runtime.call() as (session, actor):
             task = await tasks_service.get_task(session, key)
+            check = limits.WriteLimits()
+            check.text("reason", reason, limits.REASON)
+            marks = check.finish(key=task.key)
             changed = await tasks_service.transition_task(
                 session, task, actor=actor, to=to, reason=reason
             )
-            return mutation(changed)
+            return mutation(changed, over_limit=marks)

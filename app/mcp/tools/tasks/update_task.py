@@ -9,21 +9,22 @@
 а снять его было бы нечем.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.sentinels import unset_field
+from app.db.models.task import Task
+from app.domain import write_limits as limits
 from app.domain.tasks import (
     FIRST_CHECK_NUMBER,
-    MAX_CHECK_LENGTH,
+    MAX_ASSIGNEE_LENGTH,
     MAX_TEXT_LENGTH,
-    MAX_TITLE_LENGTH,
     CheckEdit,
     TaskField,
     TextReplace,
 )
-from app.mcp.arguments import TaskKeyArg
+from app.mcp.arguments import TaskKeyArg, limit_phrase, text_field
 from app.mcp.enums import TaskPrioritySchema
 from app.mcp.tools.tasks.arguments import AREA_RULE, DECISIONS_RULE, NOT_BEFORE_RULE
 from app.mcp.tools.tasks.views import MutationView, mutation
@@ -51,11 +52,7 @@ class CheckEditArg(BaseModel):
         ge=FIRST_CHECK_NUMBER,
         description="Number of the check in the current list, from 1",
     )
-    text: str = Field(
-        min_length=1,
-        max_length=MAX_CHECK_LENGTH,
-        description="New wording of this check",
-    )
+    text: str = text_field("New wording of this check", limits.TASK_CHECK, min_length=1)
 
 
 class ReplaceArg(BaseModel):
@@ -66,8 +63,60 @@ class ReplaceArg(BaseModel):
     field: Literal["title", "description", "goal", "context", "constraints", "output"]
     old: str = Field(min_length=1, max_length=MAX_TEXT_LENGTH, description="Fragment to replace")
     new: str = Field(
-        max_length=MAX_TEXT_LENGTH, description="Text in its place; empty removes the fragment"
+        max_length=MAX_TEXT_LENGTH,
+        description=(
+            "Text in its place; empty removes the fragment. The field as it stands after "
+            "the replacement is held to its own limit"
+        ),
     )
+
+
+CheckItem = Annotated[str, Field(json_schema_extra={"maxLength": limits.TASK_CHECK.soft})]
+
+
+def extra(limit: limits.TextLimit) -> dict[str, int]:
+    """`maxLength` схемы поля: S, без проверки pydantic (зону и отказ держит сервер)."""
+    return {"maxLength": limit.soft}
+
+
+# Поле задачи -> предел текста. Их же проверяет и `replace`: поле после замены.
+TEXT_LIMITS = {
+    "title": limits.TASK_TITLE,
+    "description": limits.TASK_DESCRIPTION,
+    "goal": limits.TASK_GOAL,
+    "context": limits.TASK_CONTEXT,
+    "constraints": limits.TASK_CONSTRAINTS,
+    "output": limits.TASK_OUTPUT,
+}
+
+
+def _limit_checks(check: limits.WriteLimits, task: Task, given: dict[str, Any]) -> None:
+    """Проверяет итог каждого присланного текстового поля и проверок: после `replace` и
+    `check` — поле или список целиком, каким он станет."""
+    for name, limit in TEXT_LIMITS.items():
+        if name in given:
+            check.text(f"changes.{name}", given[name], limit)
+    replaced = given.get("replace")
+    if replaced is not None:
+        current = getattr(task, replaced["field"])
+        # Не ровно одно вхождение — отказ домена с его кодом, длину считать нечего.
+        if current.count(replaced["old"]) == 1:
+            result = current.replace(replaced["old"], replaced["new"], 1)
+            check.text(f"changes.{replaced['field']}", result, TEXT_LIMITS[replaced["field"]])
+    checks: list[Any] | None = None
+    if "checks" in given:
+        checks = given["checks"]
+        check.count("changes.checks", len(checks), limits.MAX_TASK_CHECKS)
+        check.texts("changes.checks", checks, limits.TASK_CHECK)
+    edited = given.get("check")
+    if edited is not None:
+        check.text("changes.check.text", edited["text"], limits.TASK_CHECK)
+        position = edited["no"] - FIRST_CHECK_NUMBER
+        if 0 <= position < len(task.checks):
+            checks = [*task.checks[:position], edited["text"], *task.checks[position + 1 :]]
+    if checks is not None:
+        total = "".join(item.strip() for item in checks if isinstance(item, str))
+        check.text("changes.checks", total, limits.TASK_CHECKS_TOTAL)
 
 
 # `null` осмыслен только у `assignee`, `area` и `not_before`: он снимает значение. У
@@ -82,18 +131,38 @@ class TaskChanges(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    title: str = unset_field(description=f"Task title; up to {MAX_TITLE_LENGTH} characters")
-    description: str = unset_field(description="Task description")
-    goal: str = unset_field(description="Section `goal`")
-    context: str = unset_field(description="Section `context`")
-    constraints: str = unset_field(description="Section `constraints`")
-    output: str = unset_field(description="Section `output`")
-    checks: list[str] = unset_field(
+    title: str = unset_field(
+        description=f"Task title; {limit_phrase(limits.TASK_TITLE)}",
+        json_schema_extra=extra(limits.TASK_TITLE),
+    )
+    description: str = unset_field(
+        description=f"Task description; {limit_phrase(limits.TASK_DESCRIPTION)}",
+        json_schema_extra=extra(limits.TASK_DESCRIPTION),
+    )
+    goal: str = unset_field(
+        description=f"Section `goal`; {limit_phrase(limits.TASK_GOAL)}",
+        json_schema_extra=extra(limits.TASK_GOAL),
+    )
+    context: str = unset_field(
+        description=f"Section `context`; {limit_phrase(limits.TASK_CONTEXT)}",
+        json_schema_extra=extra(limits.TASK_CONTEXT),
+    )
+    constraints: str = unset_field(
+        description=f"Section `constraints`; {limit_phrase(limits.TASK_CONSTRAINTS)}",
+        json_schema_extra=extra(limits.TASK_CONSTRAINTS),
+    )
+    output: str = unset_field(
+        description=f"Section `output`; {limit_phrase(limits.TASK_OUTPUT)}",
+        json_schema_extra=extra(limits.TASK_OUTPUT),
+    )
+    checks: list[CheckItem] = unset_field(
         description=(
             "All review checks as a list: changes their composition — a check added, "
             "removed or moved. Refused with `task_checks_frozen` once the task has "
-            "entered `in_progress`"
-        )
+            f"entered `in_progress`. Up to {limits.MAX_TASK_CHECKS} checks (`too_many`), "
+            "limits of one check and of all together as in `check` and `create_task`"
+        ),
+        json_schema_extra={"maxItems": limits.MAX_TASK_CHECKS},
     )
     check: CheckEditArg = unset_field(
         description=(
@@ -105,12 +174,14 @@ class TaskChanges(BaseModel):
     )
     assignee: str | None = unset_field(
         description=(
-            "Participant name or temporary agent label; `null` clears it. The name is "
+            f"Participant name or temporary agent label, up to {MAX_ASSIGNEE_LENGTH} "
+            "characters; `null` clears it. The name is "
             "compared with the caller's signature regardless of case, and every session "
             "signed with that name counts as the assignee. Replacing another "
             "participant's name takes the task over from them: the tracker accepts it, "
             "files `assignee_changed` and informs no one"
-        )
+        ),
+        json_schema_extra={"maxLength": MAX_ASSIGNEE_LENGTH},
     )
     priority: TaskPrioritySchema = unset_field(description="Task priority")
     area: str | None = unset_field(
@@ -179,6 +250,9 @@ def register(tools: Toolset) -> None:
         async with runtime.call() as (session, actor):
             task = await tasks_service.get_task(session, key)
             given = changes.model_dump(exclude_unset=True)
+            check = limits.WriteLimits()
+            _limit_checks(check, task, given)
+            marks = check.finish(key=task.key)
             if "replace" in given:
                 given["replace"] = TextReplace(
                     field=TaskField(given["replace"]["field"]),
@@ -196,4 +270,4 @@ def register(tools: Toolset) -> None:
                 changes=tasks_service.TaskChanges(**given),
                 expected_version=version,
             )
-            return mutation(changed)
+            return mutation(changed, over_limit=marks)

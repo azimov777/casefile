@@ -14,7 +14,10 @@
 import json
 from datetime import UTC, datetime
 
+import pytest
+
 from app.domain.tasks import MAX_DECISIONS, MAX_TASK_KEY_LENGTH
+from app.mcp.tools.case.views import EntryView, RefView
 from app.mcp.tools.discussions.list_discussions import (
     MAX_DISCUSSIONS_PAGE,
     ConclusionRefView,
@@ -57,7 +60,32 @@ DECISION_REF = "P" * 16 + "/" + "a" * 32 + "#999999"
 BIG = 999_999
 
 
-def _package() -> TaskPackageView:
+def _summary() -> EntryView:
+    """Сводка на пределах: названия и части по H (TRK-872#16), 50 ссылок с названием цели."""
+    return EntryView(
+        id="i" * 36,
+        seq=BIG,
+        no=BIG,
+        task_key=KEY,
+        project_key=None,
+        type="summary",
+        author=AuthorView(kind="agent", signature="s" * 64),
+        title=TITLE,
+        body="я" * 6_600,
+        payload={
+            "done": "я" * 2_200,
+            "remaining": "я" * 1_100,
+            "blockers": "я" * 550,
+            "next_step": "я" * 660,
+            "unmeasured": "я" * 1_100,
+        },
+        refs=[RefView(ref="я" * 300, title="я" * 100, title_length=255)] * 50,
+        created_at=MOMENT,
+        action_id="a" * 36,
+    )
+
+
+def _package(with_summary: bool = False) -> TaskPackageView:
     author = AuthorView(kind="agent", signature="s" * 64)
     card = TaskView(
         id="i" * 36,
@@ -129,6 +157,7 @@ def _package() -> TaskPackageView:
             last_entry_at=MOMENT,
         ),
         discussion_count=BIG,
+        summary=_summary() if with_summary else None,
         transitions=["backlog", "open", "in_progress", "done", "cancelled"],
         index=[],
     )
@@ -151,9 +180,22 @@ def _decisions() -> TaskDecisionsView:
 
 
 def test_get_task_stays_under_the_limit_with_every_field_at_its_limit() -> None:
+    """Без `summary`: её предел и обрезку задаёт TRK-807 (части сводки уже в `state`)."""
     card = _size(_package().model_dump(mode="json"))
     length = card + RESERVED_HEADERS
     print(f"GET_TASK_LENGTH card_and_state={card} headers={RESERVED_HEADERS} total={length}")
+    assert length <= W
+
+
+@pytest.mark.xfail(
+    reason="ждёт TRK-807: `summary` целиком в ответе при пределах H и 50 ссылках с названиями "
+    "занимает около 34 000 знаков",
+    strict=True,
+)
+def test_get_task_with_the_whole_summary_stays_under_the_limit() -> None:
+    card = _size(_package(with_summary=True).model_dump(mode="json"))
+    length = card + RESERVED_HEADERS
+    print(f"GET_TASK_WITH_SUMMARY card_and_state={card} headers={RESERVED_HEADERS} total={length}")
     assert length <= W
 
 

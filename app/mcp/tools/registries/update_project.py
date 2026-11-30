@@ -2,11 +2,9 @@
 
 from typing import Annotated
 
-from pydantic import Field
-
 from app.db.models.area import Area
-from app.domain.projects import MAX_PROJECT_DESCRIPTION_LENGTH
-from app.mcp.arguments import CaseOwnerKeyArg
+from app.domain import write_limits as limits
+from app.mcp.arguments import CaseOwnerKeyArg, text_field
 from app.mcp.tools.registries.views import ProjectKeyView, project_key
 from app.mcp.toolset import IDEMPOTENT_TASK_UPDATE, Toolset
 from app.services import areas as areas_service
@@ -16,17 +14,15 @@ from app.services import projects as projects_service
 # `null` ни у названия, ни у описания нет, поэтому третьего состояния и не нужно — в
 # отличие от исполнителя задачи, который `null` как раз снимается.
 ProjectTitleChangeArg = Annotated[
-    str | None, Field(description="New title; when left out, the title stays")
+    str | None,
+    text_field("New title; when left out, the title stays", limits.PROJECT_TITLE),
 ]
 
 ProjectDescriptionChangeArg = Annotated[
     str | None,
-    Field(
-        description=(
-            f"New description, up to {MAX_PROJECT_DESCRIPTION_LENGTH} characters after "
-            "trimming (`project_description_too_long` or `area_description_too_long` "
-            "otherwise); when left out, the description stays"
-        )
+    text_field(
+        "New description, measured after trimming; when left out, the description stays",
+        limits.PROJECT_DESCRIPTION,
     ),
 ]
 
@@ -48,6 +44,10 @@ def register(tools: Toolset) -> None:
         """
         async with runtime.call() as (session, actor):
             owner = await areas_service.get_owner(session, key)
+            check = limits.WriteLimits()
+            check.text("title", title, limits.PROJECT_TITLE)
+            check.text("description", description, limits.PROJECT_DESCRIPTION)
+            marks = check.finish(key=key)
             if isinstance(owner, Area):
                 updated = await areas_service.update_area(
                     session, owner, actor=actor, title=title, description=description
@@ -56,4 +56,4 @@ def register(tools: Toolset) -> None:
                 updated = await projects_service.update_project(
                     session, owner, actor=actor, title=title, description=description
                 )
-            return project_key(updated)
+            return project_key(updated, over_limit=marks)

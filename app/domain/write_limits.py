@@ -31,6 +31,7 @@ from app.domain.case import (
 )
 from app.domain.errors import EntryFieldsInvalidError
 from app.domain.fields import FieldProblems
+from app.domain.tasks import MAX_TITLE_LENGTH
 
 #: Доля запаса сверх видимого предела: 10 %, целыми числами (11/10), чтобы не считать
 #: дробями.
@@ -94,6 +95,39 @@ CONCLUSION_DECIDED = TextLimit.zone(2_000)
 CONCLUSION_SUPERSEDED = TextLimit.zone(1_000)
 CONCLUSION_OPEN = TextLimit.zone(1_000)
 
+# --- Задачи, реестры, связи и файлы (TRK-874, TRK-872#16, #17) -----------------------
+#
+# Тексты задачи вместе дают в бюджет `get_task` не больше 13 271 знака: сумму H стережёт
+# `tests/test_mcp_task_write_limits.py`.
+
+#: Название задачи, проекта и области: H — колонка (255), S = 232.
+TASK_TITLE = TextLimit(soft=232, hard=MAX_TITLE_LENGTH)
+PROJECT_TITLE = TextLimit(soft=232, hard=MAX_TITLE_LENGTH)
+#: Разделы задачи.
+TASK_DESCRIPTION = TextLimit.zone(1_400)
+TASK_GOAL = TextLimit.zone(750)
+TASK_CONTEXT = TextLimit.zone(4_800)
+TASK_CONSTRAINTS = TextLimit.zone(1_300)
+TASK_OUTPUT = TextLimit.zone(1_150)
+#: Одна проверка и все проверки задачи вместе (сумма длин после `strip`).
+TASK_CHECK = TextLimit.zone(600)
+TASK_CHECKS_TOTAL = TextLimit.zone(2_400)
+#: Число проверок задачи: точный предел.
+MAX_TASK_CHECKS = 10
+#: Причина перехода, переноса, архива, возврата и атрибута.
+REASON = TextLimit.zone(500)
+#: Описание проекта и области: H — проверка хранения (320), S = 291.
+PROJECT_DESCRIPTION = TextLimit.zone(291)
+#: Причина `see_also`: H — проверка хранения (200), S = 182.
+SEE_ALSO_REASON = TextLimit.zone(182)
+#: Значение атрибута: H = 1 000 общий с REST. ⌊1,1·909⌋ = 999, а S = 910 дало бы 1 001,
+#: поэтому H задан явно, как у заголовка записи (TRK-872#16).
+ATTRIBUTE_VALUE = TextLimit(soft=909, hard=1_000)
+#: Описание участника.
+PARTICIPANT_DESCRIPTION = TextLimit.zone(1_000)
+#: Фильтры `delete_files`: точный предел.
+FILE_FILTER = TextLimit.exact(255)
+
 #: Точные пределы полей-идентификаторов и формата.
 REFERENCE = TextLimit.exact(300)
 OPTION_LABEL = TextLimit.exact(MAX_OPTION_LABEL_LENGTH)
@@ -151,6 +185,11 @@ class WriteLimits:
         if len(items) > MAX_REFERENCES:
             self._problems.add(field, TOO_MANY, got=len(items), max=MAX_REFERENCES)
         self.texts(field, items, REFERENCE)
+
+    def count(self, field: str, got: int, maximum: int) -> None:
+        """Число элементов списка: больше `maximum` — замечание `too_many`."""
+        if got > maximum:
+            self._problems.add(field, TOO_MANY, got=got, max=maximum)
 
     def finish(self, *, key: str) -> tuple[OverLimit, ...]:
         """Бросает `entry_fields_invalid` с замечаниями, если они есть, иначе отдаёт пометки.

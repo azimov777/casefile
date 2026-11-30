@@ -160,7 +160,10 @@ async def test_mcp_refuses_a_long_description_with_its_own_code(
         accepted = await call(session, "update_project", key="TRK", description=AT_LIMIT)
         card = await call(session, "get_project", key="TRK")
 
-    assert "project_description_too_long" in created
-    assert "project_description_too_long" in updated
+    # Путь MCP отказывает раньше домена, на той же границе H = 320 (TRK-874).
+    for failure in (created, updated):
+        assert "entry_fields_invalid" in failure
+        assert '"reason": "too_long"' in failure
+        assert '"field": "description"' in failure
     assert accepted["key"] == "TRK"
     assert card["description"] == AT_LIMIT

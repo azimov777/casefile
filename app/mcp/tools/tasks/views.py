@@ -5,6 +5,7 @@
 шапке `app/mcp/views.py`.
 """
 
+from collections.abc import Iterable
 from datetime import datetime
 
 from pydantic import BaseModel, Field
@@ -14,8 +15,9 @@ from app.db.models.project import Project
 from app.db.models.task import Task
 from app.domain.projects import MAX_PROJECT_DESCRIPTION_LENGTH
 from app.domain.tasks import TaskFeatures
+from app.domain.write_limits import OverLimit
 from app.mcp.enums import TaskPrioritySchema, TaskStatusSchema
-from app.mcp.views import AuthorView, ProjectRefView, author
+from app.mcp.views import AuthorView, OverLimitMarked, ProjectRefView, author, over_limit_views
 from app.services.tasks import TaskMutation
 
 
@@ -137,7 +139,7 @@ def task(item: Task) -> TaskView:
     )
 
 
-class MutationView(BaseModel):
+class MutationView(OverLimitMarked):
     """Task state after the call and the entries it filed; the card in full is returned
     by `get_task`.
     """
@@ -162,7 +164,12 @@ class MutationView(BaseModel):
     )
 
 
-def mutation(value: TaskMutation, *, parent_entry: int | None = None) -> MutationView:
+def mutation(
+    value: TaskMutation,
+    *,
+    parent_entry: int | None = None,
+    over_limit: Iterable[OverLimit] = (),
+) -> MutationView:
     """Ответ изменяющего инструмента: что стало и чем это подшито, без карточки.
 
     Почему не карточка — в шапке `app/mcp/views.py`. Здесь важно, что `entries` бывает пустым, и
@@ -183,6 +190,7 @@ def mutation(value: TaskMutation, *, parent_entry: int | None = None) -> Mutatio
         version=value.task.version,
         entries=list(value.entries),
         parent_entry=parent_entry,
+        over_limit=over_limit_views(over_limit),
     )
 
 

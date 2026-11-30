@@ -6,12 +6,14 @@
 замечания — `list_task_entries`. Опись дела — строками из `app/mcp/tools/case/views.py`.
 """
 
+from collections.abc import Mapping
 from typing import Annotated
 
 import pydantic_core
 from mcp_types import CallToolResult, TextContent
 from pydantic import BaseModel, Field
 
+from app.db.models.entry import Entry
 from app.domain.links import LinkKind
 from app.mcp.arguments import TaskKeyArg
 from app.mcp.enums import TaskStatusSchema
@@ -19,6 +21,7 @@ from app.mcp.tools.case.views import EntryView, HeadingView, entry, heading
 from app.mcp.tools.tasks.state import TaskBriefCardView, TaskStateView, task_state
 from app.mcp.tools.tasks.views import FeaturesView, TaskView, features, task
 from app.mcp.toolset import READ_ONLY, Toolset
+from app.services import case as case_service
 from app.services import tasks as tasks_service
 from app.services.links import TaskLink
 from app.services.tasks import TaskPackage
@@ -81,7 +84,7 @@ class TaskPackageView(BaseModel):
     index: list[HeadingView] = Field(default=None)  # type: ignore[assignment]
 
 
-def task_package(package: TaskPackage) -> TaskPackageView:
+def task_package(package: TaskPackage, titles: Mapping[str, str] | None = None) -> TaskPackageView:
     """Пакет преемника: всё, что нужно агенту с чистым контекстом, одним вызовом.
 
     Скаляры совпадают с `GET /api/v1/tasks/{key}`, а списки свёрнуты в числа, и тест сверки
@@ -95,7 +98,9 @@ def task_package(package: TaskPackage) -> TaskPackageView:
         relations=relations(package),
         decision_count=len(package.decisions),
         features=features(package.features),
-        summary=None if package.summary is None else entry(package.summary, task_key=key),
+        summary=None
+        if package.summary is None
+        else entry(package.summary, task_key=key, titles=titles),
         discussion_count=len(package.discussions),
         transitions=list(package.transitions),
         index=[heading(item) for item in package.index],
@@ -135,6 +140,11 @@ def brief_package(package: TaskPackage) -> CallToolResult:
     )
 
 
+def package_entries(package: TaskPackage) -> list[Entry]:
+    """Записи, которые пакет отдаёт целиком: у их ссылок берутся названия целей."""
+    return [] if package.summary is None else [package.summary]
+
+
 BriefArg = Annotated[
     bool,
     Field(description="`true`: `state`, a short header, `parent`, `features`, `transitions` only"),
@@ -171,12 +181,16 @@ def register(tools: Toolset) -> None:
         summary, entries after it. `parent` is the one parent, `null` at the top.
 
         The summary covers the case up to its own `no`: later entries come from
-        `read_entries` with `after_no`. `transitions` lists the table's targets, not moves
-        checked in advance: `transition` checks them. `in_progress` is open when `blocked`,
-        `deferred` and `open_blocking_questions` say so.
+        `read_entries` with `after_no`; each of its `refs` has the target's `title`.
+        `transitions` lists the table's targets, not moves checked in advance: `transition`
+        checks them. `in_progress` is open when `blocked`, `deferred` and
+        `open_blocking_questions` say so.
         """
         async with runtime.call() as (session, actor):
             package = await tasks_service.read_task_package(session, key, actor=actor)
             if brief:
                 return brief_package(package)  # type: ignore[return-value]
-            return task_package(package)
+            return task_package(
+                package,
+                await case_service.entry_ref_titles(session, package_entries(package), actor=actor),
+            )

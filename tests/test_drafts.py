@@ -133,7 +133,7 @@ async def test_a_draft_counts_in_open_drafts_until_an_entry_of_its_area_lifts_it
     assert after["features"]["open_drafts"] == 0
     assert key not in _keys(none_left)
     assert key in _keys(zero)
-    assert lifted["lifted_by"] == [f"TRK/mcp#{lift['no']}"]
+    assert [ref["ref"] for ref in lifted["lifted_by"]] == [f"TRK/mcp#{lift['no']}"]
 
 
 async def test_only_an_entry_of_the_addressee_case_lifts_a_draft(
@@ -247,7 +247,7 @@ async def test_a_lift_by_the_previous_key_stays_a_lift_after_a_move(
 
     assert moved.task.key != old_key
     assert card["features"]["open_drafts"] == 0
-    assert entry["lifted_by"] == ["TRK/mcp#2"]
+    assert [ref["ref"] for ref in entry["lifted_by"]] == ["TRK/mcp#2"]
 
 
 async def test_closing_files_a_draft_and_does_not_wait_for_its_lift(
@@ -339,7 +339,7 @@ async def test_rest_reads_the_feature_the_filter_and_the_lifts_mcp_gives(
     assert one.json()["data"]["lifted_by"] == [f"TRK/mcp#{lift['no']}"]
     by_no = {item["no"]: item for item in from_mcp["items"]}
     assert "lifted_by" not in by_no[plain["no"]]
-    assert by_no[draft["no"]]["lifted_by"] == rows[draft["no"]]["lifted_by"]
+    assert [ref["ref"] for ref in by_no[draft["no"]]["lifted_by"]] == rows[draft["no"]]["lifted_by"]
 
 
 # --- Проверка 3: отказы адреса ------------------------------------------------------------
