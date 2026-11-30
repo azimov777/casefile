@@ -34,6 +34,8 @@ get_task(key="TRK-42")
 
 Read before you act, because the case already holds choices you must not redo:
 
+- the list of the whole case, a row per entry without bodies, by pages with the total —
+  `list_task_entries(key="TRK-42")`; `open=true` keeps unresolved remarks and unanswered questions;
 - entries newer than the summary — `read_entries(key="TRK-42", after_no=<no of the summary>)`;
 - decisions and attempts, failed ones included — `read_entries(key="TRK-42", types=["decision", "attempt"])`;
 - if there is a `parent`: its summary and its decisions bind this task —
@@ -52,7 +54,9 @@ Read before you act, because the case already holds choices you must not redo:
   conclusion and the human's answers and notes set the work together with the sections
   (`state` names the ones filed after the sections were last edited); read a discussion
   in full with `read_project_entries(key="TRK~7")`; the discussions of a project, whose
-  turn it is — `list_discussions(project="TRK", status="open", turn="agent")`;
+  turn it is — `list_discussions(project="TRK", status="open", turn="agent")`, a discussion
+  by a word of its title — `list_discussions(text="...")`; the tasks attached to one —
+  `search_tasks(query="discussion: TRK~7")`;
 - a reference like `TRK-7#12` in the text is an entry — `read_entries(key="TRK-7", nos=[12])`;
   `TRK~7#3` is an entry of a discussion — `read_project_entries(key="TRK~7", nos=[3])`.
 
@@ -292,7 +296,9 @@ project since you last looked:
 wait_journal(project="TRK", types=["answer", "note", "remark"], after=<last seq you saw>)
 ```
 
-Keep the `seq` of the last entry you saw and pass it as `after` the next time. An entry
+Start from the `head` of a first call with `timeout=0`: it is the highest `seq` of the
+selection, so `after=head` waits only for what is filed from now on. Keep the `seq` of the
+last entry you saw and pass it as `after` the next time. An entry
 written by a human comes first: it sets the work like an answer does.
 
 ### Discussions

@@ -10,17 +10,27 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from app.domain.case import MAX_ENTRY_TITLE_LENGTH, EntryType
+from app.domain import write_limits as limits
+from app.domain.case import EntryType
+from app.mcp.arguments import text_field
 from app.mcp.enums import EntryTypeSchema, VerdictOutcomeSchema
 
 EntryBodyArg = Annotated[
     str,
-    Field(
-        description=(
-            "Entry body in markdown, stored and returned as is. It holds what a successor "
-            "needs to continue; file contents and long outputs stay outside it, "
-            "represented by a pointer and the gist"
-        )
+    text_field(
+        "Entry body in markdown, stored and returned as is. It holds what a successor "
+        "needs to continue; file contents and long outputs stay outside it, "
+        "represented by a pointer and the gist",
+        limits.ENTRY_BODY,
+    ),
+]
+
+QuestionBodyArg = Annotated[
+    str,
+    text_field(
+        "Question body in markdown, stored and returned as is: the context the addressee "
+        "needs to answer",
+        limits.QUESTION_BODY,
     ),
 ]
 
@@ -31,12 +41,22 @@ ENTRY_REFS_DESCRIPTION = (
     "`TRK/promotion#3`, discussion entries `TRK~7#3`, tasks `TRK-7`, or a URL with a "
     "scheme (`https://…`, `file://…`). Anything else (`7`, `#7`, `docs/x.md`) is refused "
     "with `entry_fields_invalid`, as is an entry, task or project that does not exist; "
-    "URLs are not checked"
+    "URLs are not checked. Up to "
+    f"{limits.MAX_REFERENCES} references, each up to {limits.REFERENCE.soft} characters; "
+    "more or longer is refused with `too_many` or `too_long`"
 )
 
+#: Элемент списка ссылок: предел длины в схеме у элемента, число элементов — у списка.
+RefItem = Annotated[str, Field(json_schema_extra={"maxLength": limits.REFERENCE.soft})]
+REFS_SCHEMA_EXTRA = {"maxItems": limits.MAX_REFERENCES}
+
 EntryRefsArg = Annotated[
-    list[str] | None,
-    Field(description=ENTRY_REFS_DESCRIPTION, examples=[["TRK-42#12"]]),
+    list[RefItem] | None,
+    Field(
+        description=ENTRY_REFS_DESCRIPTION,
+        examples=[["TRK-42#12"]],
+        json_schema_extra=REFS_SCHEMA_EXTRA,
+    ),
 ]
 
 #: Типы, которые подшивает `add_entry`, — те, у которых нет нагрузки. Структурные записи
@@ -110,11 +130,9 @@ DraftForArg = Annotated[
 
 EntryTitleArg = Annotated[
     str,
-    Field(
-        description=(
-            "Entry title: its line in the case index of `get_task`. It states what "
-            f"happened, not how; up to {MAX_ENTRY_TITLE_LENGTH} characters"
-        )
+    text_field(
+        "Entry title: its line in the case index of `get_task`. It states what happened, not how",
+        limits.ENTRY_TITLE,
     ),
 ]
 
@@ -159,51 +177,49 @@ AttributeArg = Annotated[
 
 SummaryDoneArg = Annotated[
     str,
-    Field(
-        description=(
-            "What was done since the previous summary, with references to artifacts. Its "
-            "first line becomes the entry title in the case index: one sentence about "
-            "what happened; a longer line is cut at a word boundary"
-        )
+    text_field(
+        "What was done since the previous summary, with references to artifacts. Its "
+        "first line becomes the entry title in the case index: one sentence about "
+        "what happened; a longer line is cut at a word boundary",
+        limits.SUMMARY_DONE,
     ),
 ]
 
-SummaryRemainingArg = Annotated[str, Field(description="What remains before the task is done")]
+SummaryRemainingArg = Annotated[
+    str, text_field("What remains before the task is done", limits.SUMMARY_REMAINING)
+]
 
 
 SummaryBlockersArg = Annotated[
     str,
-    Field(
-        description=(
-            "What stands in the way, or `nothing`. In a summary before a wait in `open` it "
-            "names what is awaited, from whom, and its carrier: a question in a discussion "
-            "or `blocked_by`"
-        )
+    text_field(
+        "What stands in the way, or `nothing`. In a summary before a wait in `open` it "
+        "names what is awaited, from whom, and its carrier: a question in a discussion "
+        "or `blocked_by`",
+        limits.SUMMARY_BLOCKERS,
     ),
 ]
 
 SummaryNextStepArg = Annotated[
     str,
-    Field(
-        description=(
-            "The one concrete action a successor starts with. In a summary before a wait "
-            "in `open` it is the action taken once the awaited arrives. A doubt about a "
-            "decision or a result is recorded here, as what to look at and why, rather "
-            "than as a verdict"
-        )
+    text_field(
+        "The one concrete action a successor starts with. In a summary before a wait "
+        "in `open` it is the action taken once the awaited arrives. A doubt about a "
+        "decision or a result is recorded here, as what to look at and why, rather "
+        "than as a verdict",
+        limits.SUMMARY_NEXT_STEP,
     ),
 ]
 
 SummaryUnmeasuredArg = Annotated[
     str,
-    Field(
-        description=(
-            "Which part of the task's goal no review check measured, and which risks the "
-            "author considers theoretical: what was done but not proven, what was run by "
-            "hand instead of a check, where a conclusion rests on similarity rather than "
-            "measurement. A verdict answers its check, not the goal. `nothing` is a "
-            "valid value when the checks covered the whole goal"
-        )
+    text_field(
+        "Which part of the task's goal no review check measured, and which risks the "
+        "author considers theoretical: what was done but not proven, what was run by "
+        "hand instead of a check, where a conclusion rests on similarity rather than "
+        "measurement. A verdict answers its check, not the goal. `nothing` is a "
+        "valid value when the checks covered the whole goal",
+        limits.SUMMARY_UNMEASURED,
     ),
 ]
 
@@ -219,10 +235,9 @@ CheckNoArg = Annotated[
 
 EvidenceArg = Annotated[
     str,
-    Field(
-        description=(
-            "What was run for the check as written and what it showed: the command, its "
-            "output, a link to the material"
-        )
+    text_field(
+        "What was run for the check as written and what it showed: the command, its "
+        "output, a link to the material",
+        limits.VERDICT_EVIDENCE,
     ),
 ]

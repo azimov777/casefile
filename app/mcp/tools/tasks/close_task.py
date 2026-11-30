@@ -2,10 +2,12 @@
 транзакцией — единственная дверь в `done`.
 """
 
+from collections.abc import Iterable
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.domain import write_limits as limits
 from app.mcp.arguments import IdempotencyKeyArg, TaskKeyArg
 from app.mcp.enums import TaskStatusSchema
 from app.mcp.idempotency import Once
@@ -26,6 +28,7 @@ from app.mcp.tools.case.arguments import (
 )
 from app.mcp.tools.case.views import AppendedEntryView, appended_entry
 from app.mcp.toolset import FILING, Toolset
+from app.mcp.views import OverLimitMarked, over_limit_views
 from app.services import case as case_service
 from app.services import tasks as tasks_service
 from app.services.tasks import TaskClosure
@@ -119,7 +122,7 @@ ClosingEntriesArg = Annotated[
 # инструмента живёт сутки в ключах идемпотентности, и вчерашнее тело без нового поля
 # не поднимется (`TRK/mcp#21`, «Сузить форму ответа создающего инструмента
 # можно, расширить — нельзя»).
-class ClosedTaskView(BaseModel):
+class ClosedTaskView(OverLimitMarked):
     """Closed task: key, new status and version, and every entry the call filed."""
 
     key: str
@@ -131,7 +134,9 @@ class ClosedTaskView(BaseModel):
     )
 
 
-def closed_task(closure: TaskClosure) -> ClosedTaskView:
+def closed_task(
+    closure: TaskClosure, *, over_limit: Iterable[limits.OverLimit] = ()
+) -> ClosedTaskView:
     """Ответ закрытия: чем стала задача и чем это подшито, без карточки и без записей.
 
     Записи идут в порядке подшивки и кончаются `status_changed`: то, что задача закрыта,
@@ -142,7 +147,28 @@ def closed_task(closure: TaskClosure) -> ClosedTaskView:
         status=closure.task.status,
         version=closure.task.version,
         entries=[appended_entry(item, task_key=closure.task.key) for item in closure.entries],
+        over_limit=over_limit_views(over_limit),
     )
+
+
+def _check_limits(
+    check: limits.WriteLimits,
+    summary: ClosingSummary,
+    verdicts: list[ClosingVerdict] | None,
+    entries: list[ClosingEntry] | None,
+) -> None:
+    """Пределы полей закрытия; вложенные поля называются путём: `entries[0].title`."""
+    check.text("summary.done", summary.done, limits.SUMMARY_DONE)
+    check.text("summary.remaining", summary.remaining, limits.SUMMARY_REMAINING)
+    check.text("summary.blockers", summary.blockers, limits.SUMMARY_BLOCKERS)
+    check.text("summary.next_step", summary.next_step, limits.SUMMARY_NEXT_STEP)
+    check.text("summary.unmeasured", summary.unmeasured, limits.SUMMARY_UNMEASURED)
+    for index, verdict in enumerate(verdicts or ()):
+        check.text(f"verdicts[{index}].evidence", verdict.evidence, limits.VERDICT_EVIDENCE)
+    for index, item in enumerate(entries or ()):
+        check.text(f"entries[{index}].title", item.title, limits.ENTRY_TITLE)
+        check.text(f"entries[{index}].body", item.body, limits.ENTRY_BODY)
+        check.references(item.refs, field=f"entries[{index}].refs")
 
 
 def _entry_request(entry: ClosingEntry) -> dict[str, Any]:
@@ -194,6 +220,9 @@ def register(tools: Toolset) -> None:
         """
         async with runtime.call() as (session, actor):
             task = await tasks_service.get_task(session, key)
+            check = limits.WriteLimits()
+            _check_limits(check, summary, verdicts, entries)
+            marks = check.finish(key=task.key)
 
             async def close() -> ClosedTaskView:
                 closure = await tasks_service.close_task(
@@ -226,7 +255,7 @@ def register(tools: Toolset) -> None:
                         for item in entries or ()
                     ],
                 )
-                return closed_task(closure)
+                return closed_task(closure, over_limit=marks)
 
             return await Once.of(close_task, session, actor, idempotency_key).run(
                 result=ClosedTaskView,

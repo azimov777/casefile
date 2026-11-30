@@ -133,6 +133,7 @@ from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_seri
 from app.db.models.project import Project
 from app.domain.authors import Author
 from app.domain.files import FileCard
+from app.domain.write_limits import OverLimit
 from app.mcp.enums import AuthorKindSchema
 
 
@@ -141,6 +142,49 @@ class AuthorView(BaseModel):
 
     kind: AuthorKindSchema
     signature: str | None
+
+
+class OverLimitView(BaseModel):
+    """A field filed longer than its limit but within the 10 % margin."""
+
+    field: str = Field(description="Argument name, `entries[0].title` for a nested one")
+    length: int = Field(description="Characters filed")
+    limit: int = Field(description="The limit in the field's description")
+    over: int = Field(description="`length` minus `limit`")
+
+
+# Пометка о записанном превышении (решение `TRK/mcp#89`). Поле одно на все подшивающие
+# инструменты, поэтому оно живёт в базовой модели ответа, а не копируется в каждую: группа,
+# которая подключает свои поля к пределам (`TRK-874`), наследует эту модель и ничего не
+# переписывает. Пустое поле из ответа убрано, как `deleted_at` живого файла: пометка бывает
+# редко, и пустой ключ был бы шумом в каждом ответе. Поле с умолчанием — повтор вчерашнего
+# вызова поднимается этой же моделью (`TRK/mcp#21`).
+class OverLimitMarked(BaseModel):
+    """Base of a write response: `over_limit` appears only when a field exceeded its limit."""
+
+    over_limit: list[OverLimitView] = Field(
+        default_factory=list,
+        description="Fields filed over their limit, stored as sent; absent when none is",
+    )
+
+    @model_serializer(mode="wrap")
+    def _over_limit_only_when_present(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        """Убирает пустой `over_limit` и ставит непустой последним."""
+        dumped: dict[str, Any] = handler(self)
+        marks = dumped.pop("over_limit", None)
+        if marks:
+            dumped["over_limit"] = marks
+        return dumped
+
+
+def over_limit_views(marks: Iterable[OverLimit]) -> list[OverLimitView]:
+    """Пометки домена — для поля `over_limit` ответа."""
+    return [
+        OverLimitView(field=item.field, length=item.length, limit=item.limit, over=item.over)
+        for item in marks
+    ]
 
 
 def author(value: Author) -> AuthorView:
@@ -218,6 +262,17 @@ class PageView[ItemT](BaseModel):
     next_cursor: str | None = Field(
         description=(
             "Cursor of the next page, sent back as `cursor`; `null` means this page is the last one"
+        )
+    )
+
+
+class CountedPageView[ItemT](PageView[ItemT]):
+    """One page of results and the number of all results of the selection."""
+
+    total: int = Field(
+        description=(
+            "Number of all entries the selection matches at the moment of reading, "
+            "whatever the page shows; entries filed later come after the last number"
         )
     )
 

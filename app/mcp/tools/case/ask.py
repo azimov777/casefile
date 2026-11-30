@@ -8,20 +8,16 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.domain.case import (
-    MAX_OPTION_LABEL_LENGTH,
-    MAX_OPTION_TEXT_LENGTH,
-    MAX_QUESTION_OPTIONS,
-    MIN_QUESTION_OPTIONS,
-)
+from app.domain import write_limits as limits
+from app.domain.case import MAX_QUESTION_OPTIONS, MIN_QUESTION_OPTIONS
 from app.domain.discussions import is_discussion_address
-from app.mcp.arguments import IdempotencyKeyArg
+from app.mcp.arguments import IdempotencyKeyArg, limit_phrase
 from app.mcp.idempotency import Once
 from app.mcp.tools.case.arguments import (
-    EntryBodyArg,
     EntryFilesArg,
     EntryRefsArg,
     EntryTitleArg,
+    QuestionBodyArg,
 )
 from app.mcp.tools.case.views import AppendedDiscussionEntryView, appended_discussion_entry
 from app.mcp.toolset import FILING, Toolset
@@ -60,12 +56,14 @@ class QuestionOption(BaseModel):
 
     label: str = Field(
         description=(
-            f"Short mark of the option, up to {MAX_OPTION_LABEL_LENGTH} characters, unique "
+            f"Short mark of the option, {limit_phrase(limits.OPTION_LABEL)}; unique "
             "in the question ignoring case; an `answer` names it in `choice`"
-        )
+        ),
+        json_schema_extra={"maxLength": limits.OPTION_LABEL.soft},
     )
     text: str = Field(
-        description=f"What the option means, up to {MAX_OPTION_TEXT_LENGTH} characters"
+        description=f"What the option means, {limit_phrase(limits.OPTION_TEXT)}",
+        json_schema_extra={"maxLength": limits.OPTION_TEXT.soft},
     )
 
 
@@ -92,7 +90,7 @@ def register(tools: Toolset) -> None:
         key: AskKeyArg,
         addressees: AddresseesArg,
         title: EntryTitleArg,
-        body: EntryBodyArg = "",
+        body: QuestionBodyArg = "",
         options: OptionsArg = None,
         refs: EntryRefsArg = None,
         files: EntryFilesArg = None,
@@ -116,11 +114,19 @@ def register(tools: Toolset) -> None:
         readable through `get_task` and `read_entries`, without a question.
         """
         option_pairs = [item.model_dump() for item in options] if options is not None else None
+        check = limits.WriteLimits()
+        check.text("title", title, limits.ENTRY_TITLE)
+        check.text("body", body, limits.QUESTION_BODY)
+        for index, option in enumerate(options or ()):
+            check.text(f"options[{index}].label", option.label, limits.OPTION_LABEL)
+            check.text(f"options[{index}].text", option.text, limits.OPTION_TEXT)
+        check.references(refs)
         async with runtime.call() as (session, actor):
             # Владелец разрешается до занятия ключа идемпотентности: отклонённый до работы
             # вызов не должен его тратить.
             if is_discussion_address(key):
                 discussion = await discussions_service.get_discussion(session, key)
+                marks = check.finish(key=discussion.address)
                 owner = {"discussion": discussion.address}
 
                 async def append() -> AppendedDiscussionEntryView:
@@ -135,10 +141,13 @@ def register(tools: Toolset) -> None:
                         refs=refs or (),
                         files=files or (),
                     )
-                    return appended_discussion_entry(entry, discussion=discussion.address)
+                    return appended_discussion_entry(
+                        entry, discussion=discussion.address, over_limit=marks
+                    )
 
             else:
                 task = await tasks_service.get_task(session, key)
+                marks = check.finish(key=task.key)
                 owner = {"task": task.key}
 
                 async def append() -> AppendedDiscussionEntryView:
@@ -154,7 +163,10 @@ def register(tools: Toolset) -> None:
                         files=files or (),
                     )
                     return appended_discussion_entry(
-                        opened.entry, discussion=opened.discussion.address, attached_task=task.key
+                        opened.entry,
+                        discussion=opened.discussion.address,
+                        attached_task=task.key,
+                        over_limit=marks,
                     )
 
             return await Once.of(ask, session, actor, idempotency_key).run(

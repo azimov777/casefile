@@ -209,6 +209,7 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 
 **Case**
 - `read_entries` — returns entry bodies of one task's case, with payload, in number order
+- `list_task_entries` — lists the entries of one task's case by pages without bodies: number, type, author, time, title and what the entry refers to; selects open remarks and questions
 - `add_summary` — files a summary: the handover note of a case, in four parts
 - `add_entry` — files an entry without payload: a decision, attempt, finding, artifact, remark or note
 - `ask` — files a question to registry participants in a discussion; asked about a task, it opens the discussion and attaches the task in the same call
@@ -221,7 +222,7 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 **Discussions**
 - `add_conclusion` — files a discussion's conclusion: what is decided, superseded and still open
 - `close_discussion` — closes a discussion with its final conclusion, in one transaction
-- `list_discussions` — lists discussions with filters by project, status, turn and attached task: address, title, status, turn, open questions, closing time
+- `list_discussions` — lists discussions with filters by project, status, turn, attached task and a word of the title: address, title, status, turn, open questions, number of attached tasks, closing time (the tasks themselves: `search_tasks` with `discussion: TRK~N`)
 
 **Files**
 - `request_file_upload` — returns a one-time link and the `curl -T` command that uploads a new file to a project; the bytes go from disk to the tracker and never through the model

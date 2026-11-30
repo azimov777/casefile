@@ -492,6 +492,49 @@ class EntryRepository:
         """
         return await self._headings(Entry.task_id == task_id)
 
+    async def heading_page(
+        self,
+        task_id: uuid.UUID,
+        *,
+        types: Sequence[EntryType] | None = None,
+        after_no: int | None = None,
+        only_open: bool = False,
+        limit: int,
+        cursor: str | None = None,
+    ) -> Page[EntryHeading]:
+        """Страница описи дела задачи без тел, в порядке `no`, и число всех подобранных.
+
+        `total` — число записей по отбору (`types`, `after_no`, `only_open`) на момент
+        чтения, курсор его не сужает. `only_open` оставляет замечания без резолюции и
+        вопросы без ответа — те же, что считают `open_remarks` и `open_questions`.
+        Курсор — тот же `encode_sort_cursor`, что у страницы с телами.
+        """
+        conditions: list[ColumnElement[bool]] = [Entry.task_id == task_id]
+        if types is not None:
+            conditions.append(Entry.type.in_(list(types)))
+        if after_no is not None:
+            conditions.append(Entry.no > after_no)
+        if only_open:
+            conditions.append(
+                or_(and_(_IS_QUESTION, _no_answer()), and_(_IS_REMARK, _no_resolution()))
+            )
+        total = int(
+            await self._session.scalar(select(func.count()).select_from(Entry).where(*conditions))
+            or 0
+        )
+        if cursor is not None:
+            (cursor_no,), _ = decode_sort_cursor(cursor, arity=1)
+            conditions.append(Entry.no > cursor_no)
+        rows = await self._headings(and_(*conditions), limit=limit + 1)
+        if len(rows) <= limit:
+            return Page(items=rows, next_cursor=None, total=total)
+        shown = rows[:limit]
+        last = await self._session.scalar(
+            select(Entry.id).where(Entry.task_id == task_id, Entry.no == shown[-1].no)
+        )
+        assert last is not None
+        return Page(items=shown, next_cursor=encode_sort_cursor([shown[-1].no], last), total=total)
+
     async def project_headings(self, project_id: uuid.UUID) -> list[EntryHeading]:
         """Опись дела проекта для `get_project`: те же строки, что у задачи, но без решений и
         заметок (решение TRK#48, раздел 3).
@@ -716,7 +759,9 @@ class EntryRepository:
         )
         return (await self._session.scalar(statement)) or 0
 
-    async def _headings(self, owned: ColumnElement[bool]) -> list[EntryHeading]:
+    async def _headings(
+        self, owned: ColumnElement[bool], *, limit: int | None = None
+    ) -> list[EntryHeading]:
         statement = (
             select(
                 Entry.no,
@@ -731,6 +776,8 @@ class EntryRepository:
             .where(owned)
             .order_by(Entry.no)
         )
+        if limit is not None:
+            statement = statement.limit(limit)
         rows: list[Any] = list(await self._session.execute(statement))
         return [
             EntryHeading(
@@ -1295,41 +1342,15 @@ class EntryRepository:
             .outerjoin(area_project, area_project.id == Area.project_id)
             .outerjoin(Discussion, Discussion.id == Entry.discussion_id)
             .outerjoin(discussion_project, discussion_project.id == Discussion.project_id)
-            .where(
-                Entry.seq > after,
-                # Проект записи — проект её владельца: задачи, дела проекта, области или
-                # обсуждения. Закрытый доступу агента проект в ленте не виден (TRK~28#6).
-                open_to(
-                    access,
-                    func.coalesce(
-                        Task.project_id,
-                        Entry.project_id,
-                        Area.project_id,
-                        Discussion.project_id,
-                    ),
-                ),
-            )
         )
-        if task_ids is not None:
-            statement = statement.where(
-                or_(
-                    Entry.task_id.in_(list(task_ids)),
-                    Entry.discussion_id.in_(discussion_ids_of_tasks(task_ids)),
-                )
-            )
-        if project_id is not None:
-            statement = statement.where(
-                or_(
-                    Task.project_id == project_id,
-                    Entry.project_id == project_id,
-                    Area.project_id == project_id,
-                    Discussion.project_id == project_id,
-                )
-            )
-        if types is not None:
-            # Пустой список — это «ничего», а не «всё»: клиент, отобравший нулевой набор
-            # типов, обязан получить пустую ленту, а не всю. Поэтому `is None`.
-            statement = statement.where(Entry.type.in_(list(types)))
+        statement = self._journal_scoped(
+            statement,
+            after=after,
+            task_ids=task_ids,
+            project_id=project_id,
+            types=types,
+            access=access,
+        )
         statement = statement.order_by(Entry.seq).limit(size + 1)
         rows = [
             (
@@ -1356,6 +1377,88 @@ class EntryRepository:
         page = rows[:size]
         last_entry = page[-1][0]
         return Page(items=page, next_cursor=encode_sort_cursor([last_entry.seq], last_entry.id))
+
+    @staticmethod
+    def _journal_scoped(
+        statement: Select[Any],
+        *,
+        after: int,
+        task_ids: Sequence[uuid.UUID] | None,
+        project_id: uuid.UUID | None,
+        types: Sequence[EntryType] | None,
+        access: ProjectAccess,
+    ) -> Select[Any]:
+        """Условия отбора журнала: общие для страницы хвоста и для головы.
+
+        Ждёт, что в `statement` внешними соединениями уже присоединены `Task`, `Area` и
+        `Discussion` записи.
+        """
+        statement = statement.where(
+            Entry.seq > after,
+            # Проект записи — проект её владельца: задачи, дела проекта, области или
+            # обсуждения. Закрытый доступу агента проект в ленте не виден (TRK~28#6).
+            open_to(
+                access,
+                func.coalesce(
+                    Task.project_id,
+                    Entry.project_id,
+                    Area.project_id,
+                    Discussion.project_id,
+                ),
+            ),
+        )
+        if task_ids is not None:
+            statement = statement.where(
+                or_(
+                    Entry.task_id.in_(list(task_ids)),
+                    Entry.discussion_id.in_(discussion_ids_of_tasks(task_ids)),
+                )
+            )
+        if project_id is not None:
+            statement = statement.where(
+                or_(
+                    Task.project_id == project_id,
+                    Entry.project_id == project_id,
+                    Area.project_id == project_id,
+                    Discussion.project_id == project_id,
+                )
+            )
+        if types is not None:
+            # Пустой список — это «ничего», а не «всё»: клиент, отобравший нулевой набор
+            # типов, обязан получить пустую ленту, а не всю. Поэтому `is None`.
+            statement = statement.where(Entry.type.in_(list(types)))
+        return statement
+
+    async def journal_head(
+        self,
+        *,
+        task_ids: Sequence[uuid.UUID] | None = None,
+        project_id: uuid.UUID | None = None,
+        types: Sequence[EntryType] | None = None,
+        access: ProjectAccess = UNRESTRICTED,
+    ) -> int:
+        """Голова журнала: наибольший `seq` записей по тому же отбору, что у `journal_page`.
+
+        Видны только записи, доступные вызывающему. Нет подходящих записей — `0`: с
+        этим номером хвост читается с начала, как и без отбора.
+        """
+        statement = (
+            select(func.max(Entry.seq))
+            .select_from(Entry)
+            .outerjoin(Task, Task.id == Entry.task_id)
+            .outerjoin(Area, Area.id == Entry.area_id)
+            .outerjoin(Discussion, Discussion.id == Entry.discussion_id)
+        )
+        statement = self._journal_scoped(
+            statement,
+            after=0,
+            task_ids=task_ids,
+            project_id=project_id,
+            types=types,
+            access=access,
+        )
+        head = await self._session.scalar(statement)
+        return head or 0
 
     async def latest_seq(self) -> int:
         """Номер последней подшитой записи; `0` на пустой установке.
@@ -1653,13 +1756,30 @@ def _unresolved(statement: Select[Any]) -> Select[Any]:
     любым исходом, остальные дополняют (TRK#133). Оттого и форма та же —
     `NOT EXISTS`, а не подсчёт.
     """
+    return statement.where(_no_resolution())
+
+
+def _no_resolution() -> ColumnElement[bool]:
     resolution = aliased(Entry)
-    return statement.where(
-        ~select(1)
+    return ~(
+        select(1)
         .where(
             resolution.task_id == Entry.task_id,
             resolution.type == EntryType.RESOLUTION,
             resolution.payload["remark_no"].as_integer() == Entry.no,
+        )
+        .exists()
+    )
+
+
+def _no_answer() -> ColumnElement[bool]:
+    answer = aliased(Entry)
+    return ~(
+        select(1)
+        .where(
+            answer.task_id == Entry.task_id,
+            answer.type == EntryType.ANSWER,
+            answer.payload["question_no"].as_integer() == Entry.no,
         )
         .exists()
     )
@@ -1690,16 +1810,7 @@ def _unanswered(statement: Select[Any]) -> Select[Any]:
     Ответов может быть несколько; открытым вопрос перестаёт быть после первого
     (TRK#133), поэтому здесь `NOT EXISTS`, а не подсчёт.
     """
-    answer = aliased(Entry)
-    return statement.where(
-        ~select(1)
-        .where(
-            answer.task_id == Entry.task_id,
-            answer.type == EntryType.ANSWER,
-            answer.payload["question_no"].as_integer() == Entry.no,
-        )
-        .exists()
-    )
+    return statement.where(_no_answer())
 
 
 # --- Факты записи для описи ----------------------------------------------------------

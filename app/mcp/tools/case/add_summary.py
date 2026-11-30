@@ -1,5 +1,6 @@
 """Инструмент `add_summary`: промежуточная сводка — справка при передаче дела."""
 
+from app.domain import write_limits as limits
 from app.mcp.arguments import IdempotencyKeyArg, TaskKeyArg
 from app.mcp.idempotency import Once
 from app.mcp.tools.case.arguments import (
@@ -39,6 +40,12 @@ def register(tools: Toolset) -> None:
         """
         async with runtime.call() as (session, actor):
             task = await tasks_service.get_task(session, key)
+            check = limits.WriteLimits()
+            check.text("done", done, limits.SUMMARY_DONE)
+            check.text("remaining", remaining, limits.SUMMARY_REMAINING)
+            check.text("blockers", blockers, limits.SUMMARY_BLOCKERS)
+            check.text("next_step", next_step, limits.SUMMARY_NEXT_STEP)
+            marks = check.finish(key=task.key)
 
             async def append() -> AppendedEntryView:
                 entry = await case_service.add_summary(
@@ -50,7 +57,7 @@ def register(tools: Toolset) -> None:
                     blockers=blockers,
                     next_step=next_step,
                 )
-                return appended_entry(entry, task_key=task.key)
+                return appended_entry(entry, task_key=task.key, over_limit=marks)
 
             return await Once.of(add_summary, session, actor, idempotency_key).run(
                 result=AppendedEntryView,

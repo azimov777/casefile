@@ -1,5 +1,6 @@
 """Инструмент `add_verdict`: исход одной обзорной проверки в текущем заходе."""
 
+from app.domain import write_limits as limits
 from app.mcp.arguments import IdempotencyKeyArg, TaskKeyArg
 from app.mcp.idempotency import Once
 from app.mcp.tools.case.arguments import CheckNoArg, EvidenceArg, VerdictOutcomeArg
@@ -32,6 +33,9 @@ def register(tools: Toolset) -> None:
         """
         async with runtime.call() as (session, actor):
             task = await tasks_service.get_task(session, key)
+            check = limits.WriteLimits()
+            check.text("evidence", evidence, limits.VERDICT_EVIDENCE)
+            marks = check.finish(key=task.key)
 
             async def append() -> AppendedEntryView:
                 entry = await case_service.add_verdict(
@@ -42,7 +46,7 @@ def register(tools: Toolset) -> None:
                     outcome=outcome,
                     evidence=evidence,
                 )
-                return appended_entry(entry, task_key=task.key)
+                return appended_entry(entry, task_key=task.key, over_limit=marks)
 
             return await Once.of(add_verdict, session, actor, idempotency_key).run(
                 result=AppendedEntryView,

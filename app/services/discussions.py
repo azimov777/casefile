@@ -138,11 +138,12 @@ async def list_discussions(
     status: DiscussionStatus | None = None,
     turn: DiscussionTurn | None = None,
     task: Task | None = None,
+    text: str | None = None,
     order: DiscussionOrder = DiscussionOrder.OLDEST,
     limit: int | None = None,
     cursor: str | None = None,
 ) -> Page[DiscussionRow]:
-    """Обсуждения с отбором по проекту, статусу, чьему ходу и привязанной задаче.
+    """Обсуждения с отбором по проекту, статусу, ходу, привязанной задаче и подстроке названия.
 
     Входящая человека — `status=open, turn=human`; обсуждения задачи — `task`; обсуждение
     без привязанных задач с ходом за агентом находится только так (`TRK#51`, п. 4).
@@ -154,6 +155,7 @@ async def list_discussions(
         status=status,
         turn=turn,
         task_id=None if task is None else task.id,
+        text=text,
         order=order,
         limit=limit,
         cursor=cursor,
