@@ -592,17 +592,25 @@ async def test_mcp_creates_an_area_with_create_project_and_reads_it_with_get_pro
         )
         the_project = await call(session, "get_project", key="TRK")
         the_area = await call(session, "get_project", key="TRK/x")
+        listed_areas = await call(session, "list_areas", key="TRK")
+        area_values = await call(session, "list_attributes", key="TRK/x")
+        area_entries = await call(session, "list_project_entries", key="TRK/x")
         bodies = await call(session, "read_project_entries", key="TRK/x", nos=[filed["no"]])
 
     assert created == {"key": "TRK/x"}
     assert (filed["no"], filed["project_key"]) == (3, "TRK/x")
-    assert the_project["areas"] == [
-        {"address": "TRK/x", "title": "Популяризация", "archived_at": None}
+    assert the_project["area_count"] == 1
+    assert [(row["address"], row["title"]) for row in listed_areas["items"]] == [
+        ("TRK/x", "Популяризация")
     ]
     assert (the_area["key"], the_area["description"]) == ("TRK/x", "Каталоги")
-    assert the_area["attributes"] == [{"name": "channel", "value": "reddit"}]
-    assert (the_area["decisions"], the_area["areas"]) == ([], [])
-    assert [(line["no"], line["type"]) for line in the_area["index"]] == [
+    assert area_values["items"] == [{"name": "channel", "value": "reddit"}]
+    assert (the_area["attribute_count"], the_area["decision_count"], the_area["area_count"]) == (
+        1,
+        0,
+        0,
+    )
+    assert [(line["no"], line["type"]) for line in area_entries["items"]] == [
         (1, "created"),
         (2, "attribute_created"),
         (3, "note"),
@@ -625,6 +633,7 @@ async def test_the_agent_path_goes_by_area_and_the_old_name_direction_is_refused
     async with mcp_session(task_secret) as session:
         created = await call(session, "create_project", key="TRK/mcp", title="MCP-сервер")
         the_project = await call(session, "get_project", key="TRK")
+        listed_areas = await call(session, "list_areas", key="TRK")
         filed = await call(
             session,
             "create_task",
@@ -648,8 +657,9 @@ async def test_the_agent_path_goes_by_area_and_the_old_name_direction_is_refused
         after = await call(session, "search_tasks", project=["TRK"], fields=["key"])
 
     assert created == {"key": "TRK/mcp"}
-    assert the_project["areas"] == [
-        {"address": "TRK/mcp", "title": "MCP-сервер", "archived_at": None}
+    assert the_project["area_count"] == 1
+    assert [(row["address"], row["title"]) for row in listed_areas["items"]] == [
+        ("TRK/mcp", "MCP-сервер")
     ]
     assert found["items"] == [
         {"key": filed["key"], "area": {"address": "TRK/mcp", "title": "MCP-сервер"}}
@@ -680,8 +690,8 @@ async def test_mcp_archives_and_restores_an_area_by_its_address(
     assert (archived["key"], archived["no"]) == ("TRK/x", 2)
     assert archived["archived_at"] is not None
     assert "area_archived" in frozen
-    assert hidden["areas"] == []
-    assert [d["address"] for d in shown["areas"]] == ["TRK/x"]
+    assert hidden["area_count"] == 0
+    assert shown["area_count"] == 1
     assert (restored["key"], restored["archived_at"]) == ("TRK/x", None)
     assert "area_not_archived" in again
     assert "area_key_taken" in taken

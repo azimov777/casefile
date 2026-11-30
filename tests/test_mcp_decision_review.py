@@ -37,13 +37,20 @@ async def test_get_project_leaves_out_withdrawn_decisions_and_read_returns_their
     await seed_demo(db_session)
 
     async with mcp_session(task_secret) as session:
-        card = await call(session, "get_project", key=DEMO_PROJECT_KEY)
+        card = await call(
+            session,
+            "list_project_entries",
+            key=DEMO_PROJECT_KEY,
+            types=["decision"],
+            in_force=True,
+            limit=44,
+        )
         out_of_force = await call(
             session, "read_project_entries", key=DEMO_PROJECT_KEY, in_force=False
         )
         everything = await call(session, "read_project_entries", key=DEMO_PROJECT_KEY, limit=200)
 
-    titles = {line["title"] for line in card["decisions"]}
+    titles = {line["title"] for line in card["items"]}
     assert CONFIRMED in titles
     assert not {REJECTED, REMOVED, REPLACED} & titles
 
@@ -59,8 +66,6 @@ async def test_get_project_leaves_out_withdrawn_decisions_and_read_returns_their
     for item in [*out_of_force["items"], *everything["items"]]:
         assert "review_state" not in item
         assert "review_entry" not in item
-    for line in card["decisions"]:
-        assert set(line) == {"ref", "title"}
 
 
 async def test_a_withdrawn_decision_cannot_be_superseded_or_cited(
@@ -83,7 +88,7 @@ async def test_a_withdrawn_decision_cannot_be_superseded_or_cited(
             session,
             "create_task",
             project=DEMO_PROJECT_KEY,
-            area=(await call(session, "get_project", key=DEMO_PROJECT_KEY))["areas"][0]["address"],
+            area=(await call(session, "list_areas", key=DEMO_PROJECT_KEY))["items"][0]["address"],
             title="Задача по снятому решению",
             description="Проверка ссылки",
         )

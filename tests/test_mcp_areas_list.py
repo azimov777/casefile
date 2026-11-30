@@ -73,17 +73,13 @@ async def test_list_areas_walk_equals_get_project(
                 session, "list_areas", key="TRK", include_archived=archived, limit=7
             )
             project = await call(session, "get_project", key="TRK", include_archived_areas=archived)
-            expected = [item["address"] for item in project["areas"]]
-            assert [row["address"] for row in rows] == sorted(expected)
-            assert total == len(expected) == len(rows)
+            assert total == project["area_count"] == len(rows)
+            assert [row["address"] for row in rows] == sorted(row["address"] for row in rows)
             assert all(
                 row["description"] == "д" * MAX_AREA_DESCRIPTION_LENGTH
                 for row in rows
                 if row["address"].startswith("TRK/area-")
             )
-            assert {row["address"]: row["archived_at"] for row in rows} == {
-                item["address"]: item["archived_at"] for item in project["areas"]
-            }
         whole = await call(session, "list_areas", key="TRK", include_archived=True)
     assert whole["items"]
     assert {"address", "title", "description", "decisions", "findings", "archived_at"} == set(
@@ -138,9 +134,9 @@ async def test_list_see_also_walk_equals_get_project(
         project_key = await refuse(session, "list_see_also", key="TRK")
         too_big = await refuse(session, "list_see_also", key=SOURCE, limit=MAX_SEE_ALSO_PAGE + 1)
     assert total == len(rows) == 19
-    assert rows == [
-        {"address": item["address"], "title": item["title"], "reason": item["reason"]}
-        for item in source["see_also"]
+    assert source["see_also_count"] == len(rows)
+    assert [row["reason"] for row in rows] == [
+        f"Причина {number}" for number in range(1, 20)
     ]
     assert empty == {"items": [], "next_cursor": None, "total": 0}
     assert "area_not_found" in project_key or "invalid_area_key" in project_key

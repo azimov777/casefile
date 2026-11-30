@@ -180,6 +180,6 @@ async def test_closed_agent_sees_no_see_also_of_a_closed_area(
         db_session, web, api, actor=main_actor, reason="Клиент ходит в api"
     )
     async with mcp_session(except_closed) as session:
-        seen = await call(session, "get_project", key=f"{OPEN}/web")
+        seen = await call(session, "list_see_also", key=f"{OPEN}/web")
 
-    assert [item["address"] for item in seen["see_also"]] == [f"{OPEN}/api"]
+    assert [item["address"] for item in seen["items"]] == [f"{OPEN}/api"]

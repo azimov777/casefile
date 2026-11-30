@@ -21,7 +21,7 @@ from conftest import Connect, call, refuse
 SOURCE = "TRK/core"
 TARGET = "TRK/web"
 REASON = "The web client reads the core rules"
-SEE_ALSO_FIELDS = {"address", "title", "description", "reason"}
+SEE_ALSO_FIELDS = {"address", "title", "reason"}
 
 
 @pytest.fixture
@@ -49,8 +49,10 @@ async def test_link_two_areas_shows_see_also_of_the_source_only(
         source = await call(session, "get_project", key=SOURCE)
         target = await call(session, "get_project", key=TARGET)
         project = await call(session, "get_project", key="TRK")
+        source_links = await call(session, "list_see_also", key=SOURCE)
         unlinked = await call(session, "unlink", key=SOURCE, kind="see_also", other=TARGET)
         source_after = await call(session, "get_project", key=SOURCE)
+        source_links_after = await call(session, "list_see_also", key=SOURCE)
         source_case_after = await call(session, "read_project_entries", key=SOURCE)
 
     assert set(linked) == {"key", "entry", "other_entry"}
@@ -59,17 +61,18 @@ async def test_link_two_areas_shows_see_also_of_the_source_only(
     other = target_case["items"][-1]
     assert (own["no"], own["type"]) == (linked["entry"], "link_added")
     assert (other["no"], other["type"]) == (linked["other_entry"], "link_added")
-    assert [item["address"] for item in source["see_also"]] == [TARGET]
-    assert set(source["see_also"][0]) == SEE_ALSO_FIELDS
-    assert source["see_also"][0]["title"] == "Web"
-    assert source["see_also"][0]["description"] == "Client"
-    assert source["see_also"][0]["reason"] == REASON
-    assert target["see_also"] == []
-    assert project["see_also"] == []
+    assert source["see_also_count"] == source_links["total"] == 1
+    assert [item["address"] for item in source_links["items"]] == [TARGET]
+    assert set(source_links["items"][0]) == SEE_ALSO_FIELDS
+    assert source_links["items"][0]["title"] == "Web"
+    assert source_links["items"][0]["reason"] == REASON
+    assert target["see_also_count"] == 0
+    assert project["see_also_count"] == 0
     assert unlinked["key"] == SOURCE
     removed = source_case_after["items"][-1]
     assert (removed["no"], removed["type"]) == (unlinked["entry"], "link_removed")
-    assert source_after["see_also"] == []
+    assert source_after["see_also_count"] == 0
+    assert source_links_after["items"] == []
 
 
 async def test_area_link_refusals(

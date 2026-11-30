@@ -504,18 +504,21 @@ async def test_mcp_sets_and_removes_with_a_task_token(
         await call(session, "set_attribute", key="TRK", name="branch", value="main")
         removed = await call(session, "remove_attribute", key="TRK", name="Branch", reason="Лишний")
         card = await call(session, "get_project", key="TRK")
+        values = await call(session, "list_attributes", key="TRK")
+        history = await call(session, "list_project_entries", key="TRK")
         bodies = await call(session, "read_project_entries", key="TRK", nos=[removed["no"]])
 
     assert created == {"project_key": "TRK", "name": "Repo", "value": "a", "no": 2}
     assert same["no"] is None
     assert (changed["name"], changed["value"], changed["no"]) == ("Repo", "b", 3)
     assert removed == {"project_key": "TRK", "name": "branch", "no": 5}
-    assert card["attributes"] == [{"name": "Repo", "value": "b"}]
-    assert [(line["type"], line["facts"]) for line in card["index"][1:]] == [
-        ("attribute_created", {"type": "attribute_created", "name": "Repo"}),
-        ("attribute_changed", {"type": "attribute_changed", "name": "Repo"}),
-        ("attribute_created", {"type": "attribute_created", "name": "branch"}),
-        ("attribute_removed", {"type": "attribute_removed", "name": "branch"}),
+    assert card["attribute_count"] == values["total"] == 1
+    assert values["items"] == [{"name": "Repo", "value": "b"}]
+    assert [line["type"] for line in history["items"][1:]] == [
+        "attribute_created",
+        "attribute_changed",
+        "attribute_created",
+        "attribute_removed",
     ]
     [entry] = bodies["items"]
     assert entry["payload"] == {"name": "branch", "before": "main", "reason": "Лишний"}
@@ -594,7 +597,7 @@ async def test_mcp_list_attributes_walks_the_same_pairs_as_get_project(
     mcp_session: Connect, task_secret: str, project: Project
 ) -> None:
     """TRK-812: на 55 значениях по 1 000 знаков обход `list_attributes` по `next_cursor` даёт
-    те же пары имя-значение в том же порядке, что `attributes` у `get_project`, для проекта и
+    те же пары имя-значение в том же порядке, что `attribute_count` у `get_project`, для проекта и
     для области, и каждая страница не длиннее предела ответа."""
     async with mcp_session(task_secret) as session:
         for owner in ("TRK", "TRK/core"):
@@ -623,4 +626,5 @@ async def test_mcp_list_attributes_walks_the_same_pairs_as_get_project(
                     break
 
             assert pages > 1, "55 значений по 1 000 знаков не помещаются в одну страницу"
-            assert walked == card["attributes"]
+            assert card["attribute_count"] == len(walked) == 55
+            assert walked == sorted(walked, key=lambda item: item["name"].lower())

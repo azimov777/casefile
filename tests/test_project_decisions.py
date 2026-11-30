@@ -574,7 +574,9 @@ async def test_mcp_decisions_from_filing_to_history(
         )
         package = await call(session, "get_task", key=key)
         listed = await call(session, "list_task_decisions", key=key)
-        project_view = await call(session, "get_project", key="TRK")
+        project_view = await call(
+            session, "list_project_entries", key="TRK", types=["decision"], in_force=True
+        )
         history = await call(session, "search_tasks", decision=[f"TRK#{old['no']}"])
 
     assert "decision_not_in_force" in again
@@ -589,7 +591,9 @@ async def test_mcp_decisions_from_filing_to_history(
             "superseded_by": {"ref": f"TRK#{new['no']}", "title": "Сервис строим"},
         }
     ]
-    assert project_view["decisions"] == [{"ref": f"TRK#{new['no']}", "title": "Сервис строим"}]
+    assert [(row["ref"], row["title"]) for row in project_view["items"]] == [
+        (f"TRK#{new['no']}", "Сервис строим")
+    ]
     assert [row["key"] for row in history["items"]] == [key]
 
     rest = await auth_client.get(f"/api/v1/tasks/{key}")
