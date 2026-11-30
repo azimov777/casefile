@@ -16,6 +16,7 @@
 from typing import Any
 
 import pytest
+from httpx import AsyncClient
 
 from app.db.models.project import Project
 from conftest import Connect, call, refuse
@@ -29,6 +30,13 @@ CHECKS = [
 ]
 
 REWRITTEN = "Третья проверка: дефект показан на сборке Safari владельца"
+
+
+async def rest_index(auth_client: AsyncClient, key: str) -> list[dict[str, Any]]:
+    """Опись дела с фактами: `get_task` MCP её не несёт (TRK-807), интерфейс читает из REST."""
+    response = await auth_client.get(f"/api/v1/tasks/{key}")
+    assert response.status_code == 200, response.text
+    return response.json()["data"]["index"]
 
 
 @pytest.fixture
@@ -57,7 +65,7 @@ async def with_checks(mcp_session: Connect, task_secret: str, project: Project) 
 
 
 async def test_one_check_is_edited_without_resending_the_rest(
-    mcp_session: Connect, task_secret: str, with_checks: str
+    mcp_session: Connect, task_secret: str, with_checks: str, auth_client: AsyncClient
 ) -> None:
     """Обзорная проверка 2: правится третья, остальные три остаются теми же байтами.
 
@@ -78,7 +86,11 @@ async def test_one_check_is_edited_without_resending_the_rest(
     # Служебная запись называет номер, а не только факт «раздел изменён»: без номера
     # читающий не поймёт, какой из вердиктов после этого перестал относиться к делу.
     assert len(changed["entries"]) == 1
-    filed = next(item for item in package["index"] if item["no"] == changed["entries"][0])
+    filed = next(
+        item
+        for item in await rest_index(auth_client, with_checks)
+        if item["no"] == changed["entries"][0]
+    )
     assert filed["type"] == "section_changed"
     assert filed["facts"]["field"] == "checks"
     assert filed["facts"]["check_no"] == 3
@@ -136,6 +148,7 @@ async def test_a_verdict_filed_before_the_rewrite_reads_as_outdated(
     mcp_session: Connect,
     task_secret: str,
     with_checks: str,
+    auth_client: AsyncClient,
 ) -> None:
     """Обзорная проверка 3: вердикт по переписанной проверке виден устаревшим.
 
@@ -149,18 +162,18 @@ async def test_a_verdict_filed_before_the_rewrite_reads_as_outdated(
             session, "add_verdict", key=key, check_no=3, outcome="passed", evidence="Проверил"
         )
         before = await call(session, "read_entries", key=key, nos=[verdict["no"]])
-        package_before = await call(session, "get_task", key=key)
+        index_before = await rest_index(auth_client, key)
 
         await call(session, "update_task", key=key, changes={"check": {"no": 3, "text": REWRITTEN}})
 
         after = await call(session, "read_entries", key=key, nos=[verdict["no"]])
-        package_after = await call(session, "get_task", key=key)
+        index_after = await rest_index(auth_client, key)
 
-    def heading(package: dict[str, Any]) -> dict[str, Any]:
-        return next(item for item in package["index"] if item["no"] == verdict["no"])
+    def heading(index: list[dict[str, Any]]) -> dict[str, Any]:
+        return next(item for item in index if item["no"] == verdict["no"])
 
-    assert heading(package_before)["facts"]["outdated"] is False
-    assert heading(package_after)["facts"]["outdated"] is True
+    assert heading(index_before)["facts"]["outdated"] is False
+    assert heading(index_after)["facts"]["outdated"] is True
     assert after["items"][0] == before["items"][0], "запись обязана остаться нетронутой"
 
 
@@ -168,6 +181,7 @@ async def test_a_whole_list_rewrite_outdates_every_verdict(
     mcp_session: Connect,
     task_secret: str,
     with_checks: str,
+    auth_client: AsyncClient,
 ) -> None:
     """Правка списка целиком задевает любой номер: состав мог измениться.
 
@@ -181,9 +195,8 @@ async def test_a_whole_list_rewrite_outdates_every_verdict(
             session, "add_verdict", key=key, check_no=1, outcome="passed", evidence="Прогон зелёный"
         )
         await call(session, "update_task", key=key, changes={"checks": [*CHECKS, "Пятая проверка"]})
-        package = await call(session, "get_task", key=key)
 
-    heading = next(item for item in package["index"] if item["no"] == first["no"])
+    heading = next(item for item in await rest_index(auth_client, key) if item["no"] == first["no"])
     assert heading["facts"]["outdated"] is True
 
 
@@ -247,7 +260,7 @@ async def _enter_and_leave_in_progress(session: Any, key: str) -> None:
 
 
 async def test_checks_are_frozen_after_the_first_entry_into_in_progress(
-    mcp_session: Connect, task_secret: str, with_checks: str
+    mcp_session: Connect, task_secret: str, with_checks: str, auth_client: AsyncClient
 ) -> None:
     """`TRK-562`, проверки 1 и 2: ни одна проверка, ни весь список — а цель правится."""
     key = with_checks
@@ -255,7 +268,7 @@ async def test_checks_are_frozen_after_the_first_entry_into_in_progress(
         await _enter_and_leave_in_progress(session, key)
         entered = next(
             item["no"]
-            for item in (await call(session, "get_task", key=key))["index"]
+            for item in await rest_index(auth_client, key)
             if item["facts"].get("to_status") == "in_progress"
         )
 

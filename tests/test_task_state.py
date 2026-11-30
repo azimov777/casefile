@@ -13,7 +13,7 @@ import jsonschema
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.conftest import Connect, call, package_as_mcp
+from tests.conftest import Connect, call, package_as_mcp, without_targets
 
 from app.db.models.task import Task
 from app.domain.authors import Author, AuthorKind
@@ -170,6 +170,7 @@ async def test_state_reflects_the_wait_the_answer_and_the_open_question(
         await call(session, "transition", key=key, to="open", reason="Жду ответа на " + waited)
         await call(session, "add_entry", key=key, type="finding", title="Свежая находка")
         package = await call(session, "get_task", key=key)
+        brief = await call(session, "get_task_brief", key=key)
 
     assert next(iter(package)) == "state"
     state = package["state"]
@@ -178,6 +179,10 @@ async def test_state_reflects_the_wait_the_answer_and_the_open_question(
     assert state["last_transition"]["from_status"] == "in_progress"
     assert state["last_summary"]["next_step"] == "Ждать ответа"
     assert state["last_summary"]["unmeasured"] is None
+    # Одна полная сводка, без `recent` и `after_summary` (TRK-807); краткий ответ их несёт.
+    assert state["last_summary"]["done"] == "Прочитал дело"
+    assert "recent" not in state and "after_summary" not in state
+    state = brief["state"]
     assert state["after_summary"] == state["last_summary"]["no"]
     # После сводки в деле задачи — привязка к обсуждению (служебная) и находка: вопрос
     # лежит в деле обсуждения (TRK-671), и строкой после сводки его здесь нет.
@@ -250,7 +255,7 @@ async def test_brief_has_only_the_header_state_features_and_transitions(
     assert set(tools["get_task"].input_schema["properties"]) == {"key"}
     assert set(tools["get_task_brief"].input_schema["properties"]) == {"key"}
     full_schema = declared["get_task"]
-    assert {"relations", "decision_count", "discussion_count", "index"} <= set(
+    assert {"relations", "decision_count", "discussion_count", "last_entries"} <= set(
         full_schema["required"]
     )
     assert full_schema["properties"]["task"] == {"$ref": "#/$defs/TaskView"}
@@ -268,7 +273,9 @@ async def test_brief_has_only_the_header_state_features_and_transitions(
         "updated_at",
     }
     assert brief["task"]["key"] == key
-    assert brief["state"] == full["state"]
+    assert {name: brief["state"][name] for name in full["state"] if name != "last_summary"} == {
+        name: value for name, value in full["state"].items() if name != "last_summary"
+    }
     # Состояние в MCP — числа (TRK-866), в REST — списки целиком.
     assert brief["features"] == full["features"]
     assert brief["transitions"] == full["transitions"]
@@ -285,7 +292,10 @@ async def test_brief_has_only_the_header_state_features_and_transitions(
         assert dropped not in brief
     for section in ("goal", "context", "constraints", "output", "checks", "project"):
         assert section not in brief["task"]
-    assert {"task", "parent", "relations", "decision_count", "features", "summary"} <= set(full)
+    assert {"task", "parent", "relations", "decision_count", "features", "last_entries"} <= set(
+        full
+    )
+    assert not {"index", "summary"} & set(full)
     assert not {"children", "links"} & set(full)
     assert {"goal", "checks", "project", "description"} <= set(full["task"])
 
@@ -295,7 +305,7 @@ async def test_brief_has_only_the_header_state_features_and_transitions(
         key: value for key, value in brief.items() if key != "state"
     }
     rest_full = await auth_client.get(f"/api/v1/tasks/{key}")
-    assert package_as_mcp(rest_full.json()["data"]) == full
+    assert package_as_mcp(rest_full.json()["data"]) == without_targets(full)
 
 
 async def test_brief_names_the_parent_without_its_goal(

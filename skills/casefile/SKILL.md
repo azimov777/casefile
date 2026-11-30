@@ -32,7 +32,9 @@ harness may show them with a prefix.
 get_task(key="TRK-42")
 ```
 
-Read before you act, because the case already holds choices you must not redo:
+Read before you act, because the case already holds choices you must not redo. `get_task`
+gives the whole latest summary in `state.last_summary` and the lines of the latest five entries
+in `last_entries` (no bodies); the case itself is read as below:
 
 - the list of the whole case, a row per entry without bodies, by pages with the total —
   `list_task_entries(key="TRK-42")`; `open=true` keeps unresolved remarks and unanswered questions;
@@ -42,7 +44,7 @@ Read before you act, because the case already holds choices you must not redo:
   latest 10 entries, in reading order, and its `next_cursor` leads to older ones, `since="2026-11-30T00:00:00Z"`
   keeps entries from that moment on (send `last` or `since` again with `next_cursor`);
   by type or number — `read_entries`;
-- entries newer than the summary — `read_entries(key="TRK-42", after_no=<no of the summary>)`;
+- entries newer than the summary — `read_entries(key="TRK-42", after_no=<state.last_summary.no>)`;
 - decisions and attempts, failed ones included — `read_entries(key="TRK-42", types=["decision", "attempt"])`;
 - a page of entries may hold fewer than `limit` of them, and only `next_cursor: null` ends the
   list; an entry with `body_truncated` has a longer stored body of `body_length` characters —

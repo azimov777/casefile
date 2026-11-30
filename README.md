@@ -49,7 +49,7 @@ A session ends or the context fills up, and the next agent starts from scratch: 
 
 Casefile gives every task a **case file** — an append-only log the agent writes as it works.
 
-- **Hand-offs that survive a fresh context.** The next agent reads the latest summary, the open questions and an index of the case, then carries on. No re-discovery.
+- **Hand-offs that survive a fresh context.** The next agent reads the latest summary, the open questions and the lines of the latest case entries, then carries on. No re-discovery.
 - **Built for agents, over MCP.** Agents create and split tasks, record decisions and dead ends, ask you questions, and close with a verdict on every check.
 - **You stay in the loop.** A live board and task pages show what every agent is doing. Answer questions, leave remarks and hand each agent its own access — right from the browser.
 - **Guardrails, not bureaucracy.** No closing without a summary and a passed verdict per check; no starting a blocked task. Nothing else — no sprints, no estimates, no automation.
@@ -65,7 +65,7 @@ Casefile gives every task a **case file** — an append-only log the agent write
 ## How it's different
 
 - **Not a notes file.** A `CLAUDE.md` or `handoff.md` gets overwritten: the attempt that failed two days ago disappears, and two sessions edit the same file. A case file is append-only — a correction is a new entry that points at the old one. Keep `CLAUDE.md` for per-repo rules; Casefile is per task.
-- **Not a memory server.** Memory MCPs recall facts by similarity. Casefile recalls nothing clever: it is a work log per task, read in a fixed order — card, latest summary, open questions, index, then only the entries you need.
+- **Not a memory server.** Memory MCPs recall facts by similarity. Casefile recalls nothing clever: it is a work log per task, read in a fixed order — card, latest summary, open questions, latest entries, then only the entries you need.
 - **Not an issue tracker with MCP bolted on.** An issue is a description and a thread anyone can edit. Case entries are typed and never edited, and the tracker refuses writes that would break the record.
 - **Not an orchestrator.** It never starts agents, runs timers or moves tasks by itself. Handing out work and noticing a dead session stay with you and your agent harness.
 
@@ -199,7 +199,7 @@ with copy buttons, on its `/start` page.
 Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 
 **Tasks**
-- `get_task` — returns one task in a single call: card, parent, computed features, latest summary, case index and transition targets; every list that can grow (links, decisions, discussions, open questions, remarks, blockers) comes as a number with the method that lists it
+- `get_task` — returns one task in a single call: card, parent, computed features, the whole latest summary, lines of the latest five case entries and transition targets; every list that can grow (links, decisions, discussions, open questions, remarks, blockers) comes as a number with the method that lists it
 - `get_task_brief` — returns where one task stands in a short answer: `state`, a card header, parent, features and transition targets; no sections and no lists
 - `get_task_case` — reads the case of one task as a run of entries under a short header, oldest first by pages; `last` takes the latest entries, `since` entries from a date
 - `search_tasks` — searches tasks by a query-language string, by separate conditions, or by both

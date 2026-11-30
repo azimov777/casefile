@@ -338,7 +338,7 @@ async def test_an_entry_without_a_status_carries_neither_status_key_in_mcp(
         await call(session, "add_project_entry", key=project.key, type="decision", title="Решение")
         kept = await call(session, "read_project_entries", key=project.key, types=["decision"])
 
-    got_entries = [got["summary"]]
+    got_entries = got["last_entries"]
     for items in (read["items"], got_entries, tail["items"]):
         assert items
         for item in items:

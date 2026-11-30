@@ -144,7 +144,7 @@ async def test_rest_lets_a_temporary_agent_in_by_its_label(
 
 async def _index_length(session: Any, key: str) -> tuple[str, int]:
     package = await call(session, "get_task", key=key)
-    return package["task"]["status"], len(package["index"])
+    return package["task"]["status"], package["last_entries"][-1]["no"]
 
 
 async def test_mcp_refuses_without_an_assignee_and_for_another_one(

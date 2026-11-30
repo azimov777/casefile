@@ -396,6 +396,13 @@ def _heading_page_size(limit: int | None) -> int:
     return size
 
 
+async def heading_rows(
+    session: AsyncSession, items: Sequence[EntryHeading], *, actor: Actor
+) -> list[HeadingRow]:
+    """Строки описи для уже прочитанных заголовков: пакет задачи берёт так последние."""
+    return await _heading_rows(session, items, actor=actor)
+
+
 async def _heading_rows(
     session: AsyncSession, items: Sequence[EntryHeading], *, actor: Actor
 ) -> list[HeadingRow]:

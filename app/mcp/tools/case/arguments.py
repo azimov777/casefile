@@ -131,7 +131,8 @@ DraftForArg = Annotated[
 EntryTitleArg = Annotated[
     str,
     text_field(
-        "Entry title: its line in the case index of `get_task`. It states what happened, not how",
+        "Entry title: its line in the case list and in `last_entries` of `get_task`. It states "
+        "what happened, not how",
         limits.ENTRY_TITLE,
     ),
 ]
@@ -193,7 +194,7 @@ SummaryDoneArg = Annotated[
     str,
     text_field(
         "What was done since the previous summary, with references to artifacts. Its "
-        "first line becomes the entry title in the case index: one sentence about "
+        "first line becomes the entry title in the case list: one sentence about "
         "what happened; a longer line is cut at a word boundary",
         limits.SUMMARY_DONE,
     ),

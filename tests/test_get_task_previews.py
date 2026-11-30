@@ -72,4 +72,5 @@ async def test_every_list_is_a_number_and_a_method_lists_it(
     assert state["discussions_after_card"] >= 3
     assert [row["title"] for row in open_rows["items"]] == ["Замечание 0", "Замечание 1"]
     assert len([row for row in links["items"] if row["this_task_is"] == "blocked_by"]) == 2
-    assert brief["state"] == state
+    # Краткий ответ несёт те же поля, а `recent` и `after_summary` — сверх них (TRK-807).
+    assert {name: brief["state"][name] for name in state} == state

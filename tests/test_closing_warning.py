@@ -262,8 +262,8 @@ async def test_mcp_closing_with_partial_and_unverifiable_files_a_warning(
 
     assert package["task"]["status"] == "done"
     assert package["features"]["open_warnings"] == 1
-    heading = next(item for item in package["index"] if item["type"] == "warning")
-    assert heading["facts"] == {"type": "warning", "partial": [2], "unverifiable": [3]}
+    assert package["state"]["warning"]["title"] == warning["title"]
+    assert any(item["type"] == "warning" for item in package["last_entries"])
     assert [item["key"] for item in listed["items"]] == [task.key]
     listed_features = listed["items"][0]["features"]
     assert listed_features["open_warnings"] == package["features"]["open_warnings"]

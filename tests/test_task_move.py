@@ -465,7 +465,7 @@ async def test_mcp_moves_and_answers_by_the_previous_key(
     assert "task_already_in_project" in same
     assert moved == {"key": "UI-1", "previous_keys": ["TRK-1"], "version": 2, "no": 2}
     assert card["task"]["key"] == "UI-1" and card["task"]["previous_keys"] == ["TRK-1"]
-    assert card["index"][-2]["facts"] == {"type": "moved", "from_key": "TRK-1", "to_key": "UI-1"}
+    assert card["last_entries"][-2]["type"] == "moved"
     assert filed["task_key"] == "UI-1"
     assert referred["task_key"] == "UI-1"
     assert found["items"] == [{"key": "UI-1", "previous_keys": ["TRK-1"]}]

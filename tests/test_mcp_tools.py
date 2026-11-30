@@ -69,6 +69,7 @@ from conftest import (
     refuse,
     tool_text,
     without_empty_standing,
+    without_targets,
 )
 
 #: Инструменты рабочего цикла — ровно те, что перечислены в TRK#181.
@@ -472,7 +473,9 @@ async def test_get_task_returns_the_same_package_as_rest(
     response = await auth_client.get(f"/api/v1/tasks/{open_task.key}")
     assert response.status_code == 200, response.text
 
-    assert from_mcp == package_as_mcp(without_empty_standing(response.json()["data"]))
+    assert without_targets(from_mcp) == package_as_mcp(
+        without_empty_standing(response.json()["data"])
+    )
 
 
 async def test_every_tool_declares_the_shape_of_its_answer(
@@ -518,18 +521,18 @@ async def test_the_answer_of_get_task_matches_its_own_declared_schema(
 
     response = await auth_client.get(f"/api/v1/tasks/{open_task.key}")
     assert response.status_code == 200, response.text
-    assert from_mcp == package_as_mcp(response.json()["data"])
+    assert without_targets(from_mcp) == package_as_mcp(response.json()["data"])
 
 
-async def test_get_task_carries_the_index_and_the_transitions_of_the_table(
+async def test_get_task_carries_the_latest_entries_and_the_transitions_of_the_table(
     mcp_session: Connect, task_secret: str, task: Task
 ) -> None:
-    """Вход в задачу: опись дела и переходы приезжают одним вызовом."""
+    """Вход в задачу: шапки последних записей дела и переходы приезжают одним вызовом."""
     async with mcp_session(task_secret) as session:
         package = await call(session, "get_task", key=task.key)
 
     assert package["task"]["key"] == task.key
-    assert [heading["type"] for heading in package["index"]] == ["created"]
+    assert [heading["type"] for heading in package["last_entries"]] == ["created"]
     assert package["transitions"] == ["open", "cancelled"]
     assert package["features"] == {
         "blocked": False,
@@ -912,7 +915,7 @@ async def test_get_task_shows_the_goal_of_the_parent_and_rest_agrees(
     rest = response.json()["data"]
     assert rest["parent"]["goal"] == "в" * PARENT_GOAL_LIMIT
     assert rest["parent"]["goal_truncated"] is True
-    assert from_child == package_as_mcp(rest)
+    assert without_targets(from_child) == package_as_mcp(rest)
 
 
 async def test_search_tasks_clips_a_long_text_and_says_so(
@@ -1156,7 +1159,7 @@ async def test_the_short_answer_is_an_order_of_magnitude_smaller(
 
     async with mcp_session(task_secret) as session:
         package = await call(session, "get_task", key=big.key)
-        assert len(package["index"]) >= 20, "проверка требует описи не меньше двадцати записей"
+        assert len(package["last_entries"]) == 5, "проверка требует дела не меньше пяти записей"
         moved = await session.call_tool("transition", {"key": big.key, "to": "in_progress"})
         # Задача из фикстуры: карточка на порядок меньше, ответ обязан быть тем же.
         small = await session.call_tool("transition", {"key": task.key, "to": "open"})
@@ -1278,16 +1281,16 @@ async def test_create_task_is_born_in_backlog_with_its_parent(
     # Обзорная проверка 3: записей у этого вызова две — заведение и связь, — и короткий
     # ответ называет обе. Назвать одну значило бы соврать про то, чем вызов кончился.
     assert child["entries"] == [1, 2]
-    assert [item["no"] for item in package["index"]] == child["entries"]
-    assert [item["type"] for item in package["index"]] == ["created", "link_added"]
+    assert [item["no"] for item in package["last_entries"]] == child["entries"]
+    assert [item["type"] for item in package["last_entries"]] == ["created", "link_added"]
 
     # `link_added` подшивается и в дело родителя (TRK-143): фикстура `task` заводит его
     # напрямую сценарием, минуя MCP, и в его деле до этого вызова стояла ровно одна
     # запись — `created`, `no=1`. Родительский `link_added` поэтому обязан лечь вторым.
     assert child["parent_entry"] == 2
-    assert [item["no"] for item in parent_package["index"]] == [1, child["parent_entry"]]
-    assert parent_package["index"][-1]["type"] == "link_added"
-    assert parent_package["index"][-1]["facts"]["other_key"] == child["key"]
+    assert [item["no"] for item in parent_package["last_entries"]] == [1, child["parent_entry"]]
+    assert parent_package["last_entries"][-1]["type"] == "link_added"
+    assert parent_package["last_entries"][-1]["target"]["key"] == child["key"]
 
     # Обзорная проверка 2: ключ из короткого ответа сразу адресует задачу — `get_task`
     # выше вызван именно им, без промежуточного поиска.
@@ -1742,10 +1745,7 @@ async def test_an_answer_filed_before_outcomes_reads_the_same_through_mcp_and_re
         "relayed_from": None,
         "choice": None,
     }
-    # Опись читала ответ так всегда: все три двери сходятся на одном исходе.
-    index = {line["no"]: line["facts"] for line in package["index"]}
-    assert index[old_no]["outcome"] == "answered"
-    assert index[old_no]["replaced_by"] is None
+    # Все три двери сходятся на одном исходе: он назван в нагрузке записи-ответа выше.
     assert package["features"]["open_questions"] == 0
 
 
@@ -1992,7 +1992,7 @@ async def test_closing_files_the_whole_package_in_one_call(
     assert closed["status"] == "done"
     assert set(closed) == {"key", "status", "version", "entries"}
     assert all(set(item) == APPENDED_FIELDS for item in closed["entries"])
-    filed = package["index"][-5:]
+    filed = package["last_entries"]
     assert [item["type"] for item in filed] == [
         "artifact",
         "verdict",
@@ -2031,7 +2031,7 @@ async def test_a_refused_closing_files_nothing_at_all(
         after = await call(session, "get_task", key=key)
 
     assert "entry_fields_invalid" in failure, failure
-    assert after["index"] == before["index"], "отказ оставил в деле записи"
+    assert after["last_entries"] == before["last_entries"], "отказ оставил в деле записи"
     assert after["task"]["status"] == "in_progress"
     assert after["task"]["version"] == before["task"]["version"]
 
@@ -2063,7 +2063,7 @@ async def test_a_blank_unmeasured_reaches_the_domain_and_files_nothing(
 
     assert "entry_fields_invalid" in failure, failure
     assert '"field": "unmeasured"' in failure, failure
-    assert after["index"] == before["index"], "отказ оставил в деле записи"
+    assert after["last_entries"] == before["last_entries"], "отказ оставил в деле записи"
     assert after["task"]["status"] == "in_progress"
 
 
@@ -2130,11 +2130,11 @@ async def test_a_repeated_closing_answers_with_the_first_result(
             "close_task",
             **{**arguments, "summary": {**CLOSING_SUMMARY, "done": "Совсем другое"}},
         )
-        package = await call(session, "get_task", key=key)
+        summaries = await call(session, "list_task_entries", key=key, types=["summary"])
 
     assert first == again
     assert "idempotency_key_reused" in conflict
-    assert [item["type"] for item in package["index"]].count("summary") == 1
+    assert summaries["total"] == 1
 
 
 # --- Связи ----------------------------------------------------------------------------
@@ -2199,16 +2199,16 @@ async def test_link_and_unlink_answer_with_the_filed_entry_numbers(
 
     assert set(linked) == {"key", "entry", "other_entry"}
     assert linked["key"] == key
-    own_added = own_after_link["index"][-1]
-    other_added = other_after_link["index"][-1]
+    own_added = own_after_link["last_entries"][-1]
+    other_added = other_after_link["last_entries"][-1]
     assert (own_added["no"], own_added["type"]) == (linked["entry"], "link_added")
     assert (other_added["no"], other_added["type"]) == (linked["other_entry"], "link_added")
-    assert other_added["facts"]["other_key"] == key
+    assert other_added["target"]["key"] == key
 
     assert set(unlinked) == {"key", "entry", "other_entry"}
     assert unlinked["key"] == key
-    own_removed = own_after_unlink["index"][-1]
-    other_removed = other_after_unlink["index"][-1]
+    own_removed = own_after_unlink["last_entries"][-1]
+    other_removed = other_after_unlink["last_entries"][-1]
     assert (own_removed["no"], own_removed["type"]) == (unlinked["entry"], "link_removed")
     assert (other_removed["no"], other_removed["type"]) == (unlinked["other_entry"], "link_removed")
 

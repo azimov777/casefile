@@ -240,9 +240,12 @@ async def test_a_task_goes_the_whole_way_through_mcp(
 
         package = await call(session, "get_task", key=key)
 
-    assert [item["type"] for item in package["index"]] == [item.value for item in FULL_CYCLE_INDEX]
+    assert [item["type"] for item in package["last_entries"]] == [
+        item.value for item in FULL_CYCLE_INDEX[-5:]
+    ]
     assert package["transitions"] == []
-    assert package["summary"]["payload"] == CLOSING_SUMMARY
+    summary = package["state"]["last_summary"]
+    assert {name: summary[name] for name in CLOSING_SUMMARY} == CLOSING_SUMMARY
 
 
 # --- Ожидание ответа на вопрос в обсуждении --------------------------------------------
