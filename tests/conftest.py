@@ -290,12 +290,12 @@ def package_as_mcp(package: dict[str, Any]) -> dict[str, Any]:
     `list_task_decisions`, `list_discussions` и `list_task_entries`.
     """
     shaped = dict(package)
-    children, links = shaped.pop("children"), shaped.pop("links")
+    shaped.pop("children")
+    links = shaped.pop("links")
     parent = shaped["parent"]
     if parent is not None:
         shaped["parent"] = {key: parent[key] for key in ("key", "title", "status")}
     shaped["relations"] = {
-        "child_count": len(children),
         **{
             kind: sum(1 for link in links if link["kind"] == kind)
             for kind in ("blocks", "blocked_by", "relates")
@@ -313,12 +313,22 @@ def package_as_mcp(package: dict[str, Any]) -> dict[str, Any]:
     # `after_summary` несут шапки последних записей и номер сводки.
     for name in ("recent", "recent_total", "after_summary"):
         state.pop(name)
+    # Один факт в ответе один раз (TRK-890): статус — `task.status`, переход в него —
+    # `from_status`, время сводки — `features.last_summary_at`; `blocked` и `open_warnings`
+    # называют `state.blockers` и `state.warning`.
+    state.pop("status")
+    if state["last_transition"] is not None:
+        state["last_transition"] = {
+            k: v for k, v in state["last_transition"].items() if k != "to_status"
+        }
+    shaped["features"] = {
+        k: v for k, v in shaped["features"].items() if k not in ("blocked", "open_warnings")
+    }
     summary = shaped.pop("summary")
     if summary is not None:
         payload = summary["payload"]
         state["last_summary"] = {
             "no": state["last_summary"]["no"],
-            "at": state["last_summary"]["at"],
             **{name: payload[name] for name in ("done", "remaining", "blockers", "next_step")},
             "unmeasured": payload.get("unmeasured"),
         }

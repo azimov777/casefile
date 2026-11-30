@@ -303,7 +303,6 @@ async def test_every_field_obeys_its_limit(
                 "field": case.field,
                 "length": length,
                 "limit": case.limit.soft,
-                "over": length - case.limit.soft,
             }
         ]
 
@@ -390,7 +389,6 @@ async def test_the_sum_of_checks_has_its_own_limit(
             "field": "sections.checks",
             "length": sum(sizes),
             "limit": total.soft,
-            "over": sum(sizes) - total.soft,
         }
 
 
@@ -619,7 +617,7 @@ async def test_a_section_one_over_the_limit_is_not_refused_by_the_argument_parse
         response = await call(
             session, "update_task", key="TRK-1", changes={"context": "ж" * (soft + 1)}
         )
-    assert response["over_limit"][0]["over"] == 1
+    assert response["over_limit"][0]["length"] - response["over_limit"][0]["limit"] == 1
 
 
 # --- Бюджет `get_task` и REST ----------------------------------------------------------

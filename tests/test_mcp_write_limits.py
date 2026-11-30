@@ -498,7 +498,6 @@ async def test_every_field_obeys_its_limit(
                 "field": case.field,
                 "length": length,
                 "limit": case.limit.soft,
-                "over": length - case.limit.soft,
             }
         ]
 
@@ -668,7 +667,7 @@ async def test_several_marks_come_back_in_one_response(
             blockers="ы" * (wl.SUMMARY_BLOCKERS.soft + 1),
             next_step="н",
         )
-    assert [(item["field"], item["over"]) for item in response["over_limit"]] == [
+    assert [(item["field"], item["length"] - item["limit"]) for item in response["over_limit"]] == [
         ("done", 3),
         ("blockers", 1),
     ]

@@ -48,12 +48,12 @@ def register(tools: Toolset) -> None:
         `link_self_not_allowed`.
 
         `parent` and `child` set the hierarchy, shown by `get_task` as the field `parent`
-        and the count `relations.child_count`; `list_task_links` lists every link of a
+        and the children by status in `state.children`; `list_task_links` lists every link of a
         task. A task has one parent: a second
         one is refused with `task_has_parent`, the current parent named in
         `details.parent`.
 
-        An open blocker raises the `blocked` feature of the blocked task and keeps it
+        An open blocker counts in `state.blockers` of the blocked task and keeps it
         out of `in_progress` with `task_blocked`.
 
         A closed task (`done`, `cancelled`) accepts only `relates`, the link to a

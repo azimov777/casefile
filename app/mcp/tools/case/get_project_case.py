@@ -29,7 +29,9 @@ def register(tools: Toolset) -> None:
     ) -> OwnerCaseView:
         """Reads the case of one project as whole entries, under a header with its title and where
         the page stands in the selection; a decision or finding shows its `status`.
-        Entries picked by type, author, number, time or text go in `query`.
+        Entries picked by type, author, number, time or text go in `query`. The rest of a
+        body marked by `body_length` is `read_project_entries(key, nos=[no],
+        body_from=<characters shown>)`.
         """
         async with runtime.call() as (session, actor):
             project = await projects_service.get_project(session, key)

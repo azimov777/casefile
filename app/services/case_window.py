@@ -42,7 +42,12 @@ from app.db.pagination import (
 from app.db.repositories import EntryRepository
 from app.db.repositories.entries import open_entry_condition, scope_conditions
 from app.db.repositories.entry_search import compile_entry_filter, standing_condition
-from app.domain.case import REPLACEABLE_ENTRY_TYPES, EntryType
+from app.domain.case import (
+    REPLACEABLE_ENTRY_TYPES,
+    EntryType,
+    VerdictFacts,
+    mark_outdated_verdicts,
+)
 from app.services import case as case_service
 from app.services import closed_refs
 from app.services import decisions as decisions_service
@@ -356,6 +361,13 @@ async def heading_window(
         size=request.size,
         ascending=request.ascending,
     )
+    if isinstance(owner, Task) and any(isinstance(row.facts, VerdictFacts) for row in headings):
+        # `outdated` вердикта считается по порядку всех записей дела (TRK-890).
+        marked = {
+            row.no: row
+            for row in mark_outdated_verdicts(await EntryRepository(session).headings(owner.id))
+        }
+        headings = [marked.get(row.no, row) for row in headings]
     rows = await case_service.heading_rows(session, headings, actor=actor)
     shown: dict[int, decisions_service.Standing] = {}
     replaceable = [row for row in headings if row.type in REPLACEABLE_ENTRY_TYPES]

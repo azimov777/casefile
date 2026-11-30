@@ -455,7 +455,7 @@ async def test_an_argument_refusal_names_the_accepted_arguments_and_the_nested_f
     for name in ("key", "done", "remaining", "blockers", "next_step"):
         assert f"`{name}`" in extra, extra
     assert "`done` is a field of the argument `summary`" in misplaced, misplaced
-    assert package["state"]["status"] == "in_progress"
+    assert package["task"]["status"] == "in_progress"
 
 
 # --- Чтение задачи --------------------------------------------------------------------
@@ -545,12 +545,10 @@ async def test_get_task_carries_the_latest_entries_and_the_transitions_of_the_ta
     assert [heading["type"] for heading in package["last_entries"]] == ["created"]
     assert package["transitions"] == ["open", "cancelled"]
     assert package["features"] == {
-        "blocked": False,
         "deferred": False,
         "open_questions": 0,
         "open_blocking_questions": 0,
         "open_remarks": 0,
-        "open_warnings": 0,
         "open_drafts": 0,
         "last_summary_at": None,
         # В деле только служебная `created`: записей агента ещё нет, признак пуст.
@@ -584,7 +582,7 @@ async def test_transitions_are_the_table_and_not_the_moves_that_would_pass_now(
         refused = await refuse(session, "transition", key=key, to="in_progress")
 
     assert "in_progress" in package["transitions"]
-    assert package["features"]["blocked"] is True
+    assert package["state"]["blockers"] == 1
     assert "task_blocked" in refused
 
 
@@ -916,7 +914,7 @@ async def test_get_task_shows_the_goal_of_the_parent_and_rest_agrees(
     jsonschema.validate(from_child, declared["get_task"])
     assert from_root["parent"] is None
     assert from_child["parent"] == {"key": root_key, "title": "корень", "status": "backlog"}
-    assert from_root["relations"]["child_count"] == 1
+    assert from_root["state"]["children"] == {"backlog": 1}
 
     # REST по-прежнему отдаёт родителя с целью, обрезанной одним потолком (TRK-468): цель
     # читателю MCP даёт `get_task` самого родителя.
@@ -1309,8 +1307,8 @@ async def test_create_task_is_born_in_backlog_with_its_parent(
     # Родитель — поле карточки (TRK-135), дети и остальные связи — числом (TRK-859): у
     # ребёнка `parent` называет программу, у программы `child_count` считает ребёнка.
     assert package["parent"]["key"] == parent_key
-    assert package["relations"]["child_count"] == 0
-    assert parent_package["relations"]["child_count"] == 1
+    assert package["state"]["children"] == {}
+    assert parent_package["state"]["children"] == {"backlog": 1}
     assert parent_package["parent"] is None
     assert not {"children", "links"} & set(package)
 
@@ -1360,7 +1358,7 @@ async def test_a_child_born_with_a_parent_takes_no_second_one(
         assert "task_has_parent" in text
         assert task.key in text
     assert package["parent"]["key"] == task.key
-    assert program["relations"]["child_count"] == len(children)
+    assert sum(program["state"]["children"].values()) == len(children)
 
 
 async def test_a_repeated_create_task_answers_with_the_first_task(
@@ -2178,11 +2176,11 @@ async def test_a_link_is_named_from_the_side_that_asks(
     assert [item["this_task_is"] for item in blocked["items"]] == ["blocked_by"]
     assert [item["this_task_is"] for item in other_side["items"]] == ["blocks"]
     assert counted["relations"]["blocked_by"] == 1
-    assert counted["features"]["blocked"] is True
+    assert counted["state"]["blockers"] == 1
     assert "task_blocked" in refused
     assert unlinked_links["items"] == []
     assert unlinked["relations"]["blocked_by"] == 0
-    assert unlinked["features"]["blocked"] is False
+    assert unlinked["state"]["blockers"] == 0
 
 
 async def test_link_and_unlink_answer_with_the_filed_entry_numbers(
@@ -2539,7 +2537,7 @@ async def test_get_task_counts_the_links_and_list_task_links_names_them(
 
     assert not {"children", "links"} & set(package)
     assert package["parent"] == {"key": parent_key, "title": "др 0", "status": "backlog"}
-    assert package["relations"] == {"child_count": 2, "blocks": 0, "blocked_by": 0, "relates": 3}
+    assert package["relations"] == {"blocks": 0, "blocked_by": 0, "relates": 3}
     jsonschema.validate(listed, declared["list_task_links"])
     assert len(listed["items"]) == 6
     assert all({"key", "this_task_is", "title"} <= set(line) for line in listed["items"])

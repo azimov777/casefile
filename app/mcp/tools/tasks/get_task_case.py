@@ -57,7 +57,10 @@ class TaskCaseView(PositionView):
 
     task: CaseTaskView
     summary: CaseSummaryView | None = Field(
-        description="The latest summary in brief; `null` while the case has none"
+        description=(
+            "The latest summary in brief; `null` while the case has none, and on a page that "
+            "already shows it whole among `items`"
+        )
     )
     items: list[CaseEntryView]
 
@@ -81,8 +84,8 @@ def register(tools: Toolset) -> None:
         blockers.
 
         A page is filled by characters, not by count: a short page is not the end, only
-        `next_cursor: null` is. A cut body names its full length in `body_length`, and
-        `read_entries` gives the rest.
+        `next_cursor: null` is. A cut body names its full length in `body_length`; its rest is
+        `read_entries(key, nos=[no], body_from=<characters already read>)`.
         """
         async with runtime.call() as (session, actor):
             task = await tasks_service.get_task(session, key)
@@ -132,6 +135,9 @@ def register(tools: Toolset) -> None:
             place = await case_window.position(
                 session, found.conditions, request, [item.no for item in shown]
             )
+            if summary is not None and any(item.no == summary.no for item in shown):
+                # Одна запись на ответ один раз: сводка на странице уже стоит в `items`.
+                header = header.model_copy(update={"summary": None})
             return header.model_copy(
                 update={
                     "items": shown,

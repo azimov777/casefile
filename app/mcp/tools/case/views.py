@@ -348,6 +348,21 @@ class EntryTargetView(BaseModel):
     title: str | None = Field(
         default=None, description="Title of that task or discussion; `null` when it is not shown"
     )
+    outdated: bool | None = Field(
+        default=None,
+        description=(
+            "Only on a verdict, and only `true`: its check was rewritten after the verdict was "
+            "filed, so the verdict speaks of the earlier wording"
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _outdated_only_when_true(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Ключ `outdated` — только у вердикта с переписанной проверкой."""
+        dumped: dict[str, Any] = handler(self)
+        if not self.outdated:
+            dumped.pop("outdated", None)
+        return dumped
 
 
 class EntryRowView(BaseModel):
@@ -372,7 +387,13 @@ def entry_target(value: EntryTarget | None) -> EntryTargetView | None:
     сюда же встаёт название у ссылок записи (TRK-868)."""
     if value is None:
         return None
-    return EntryTargetView(kind=value.kind, no=value.no, key=value.key, title=value.title)
+    return EntryTargetView(
+        kind=value.kind,
+        no=value.no,
+        key=value.key,
+        title=value.title,
+        outdated=True if value.outdated else None,
+    )
 
 
 def entry_row(value: EntryHeading, target: EntryTarget | None) -> EntryRowView:

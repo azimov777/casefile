@@ -15,7 +15,7 @@ from app.mcp.arguments import TaskKeyArg
 from app.mcp.enums import TaskStatusSchema
 from app.mcp.tools.case.views import EntryRowView, entry_row
 from app.mcp.tools.tasks.state import PackageStateView, package_state
-from app.mcp.tools.tasks.views import FeaturesView, TaskView, features, task
+from app.mcp.tools.tasks.views import PackageFeaturesView, TaskView, package_features, task
 from app.mcp.toolset import READ_ONLY, Toolset
 from app.services import case as case_service
 from app.services import tasks as tasks_service
@@ -33,9 +33,9 @@ class LinkOtherView(BaseModel):
 
 
 class RelationsView(BaseModel):
-    """Links of the task by number, except the parent, which is the field `parent`."""
+    """Links of the task by number, except the parent, which is the field `parent` and the
+    children, counted by status in `state.children`."""
 
-    child_count: int = Field(description="How many children the task has")
     blocks: int = Field(description="How many tasks this task blocks")
     blocked_by: int = Field(description="How many tasks block this task, closed ones included")
     relates: int = Field(description="How many tasks are linked to this one as `relates`")
@@ -49,7 +49,6 @@ def link_other(value: TaskLink) -> LinkOtherView:
 def relations(package: TaskPackage) -> RelationsView:
     """Связи задачи числом по видам; родитель — полем `parent` рядом, он у задачи один."""
     return RelationsView(
-        child_count=len(package.children),
         blocks=sum(1 for item in package.links if item.kind is LinkKind.BLOCKS),
         blocked_by=sum(1 for item in package.links if item.kind is LinkKind.BLOCKED_BY),
         relates=sum(1 for item in package.links if item.kind is LinkKind.RELATES),
@@ -73,7 +72,7 @@ class TaskPackageView(BaseModel):
     decision_count: int = Field(
         description="How many project and area decisions the task relies on",
     )
-    features: FeaturesView
+    features: PackageFeaturesView
     discussion_count: int = Field(description="How many discussions the task is attached to")
     transitions: list[TaskStatusSchema]
     last_entries: list[EntryRowView] = Field(
@@ -93,7 +92,7 @@ def task_package(package: TaskPackage, rows: list[HeadingRow]) -> TaskPackageVie
         parent=None if package.parent is None else link_other(package.parent),
         relations=relations(package),
         decision_count=len(package.decisions),
-        features=features(package.features),
+        features=package_features(package.features),
         discussion_count=len(package.discussions),
         transitions=list(package.transitions),
         last_entries=[entry_row(row.heading, row.target) for row in rows],
@@ -112,27 +111,30 @@ def register(tools: Toolset) -> None:
         it is named below.
 
         Counts and the methods that list them:
-        - open questions `features.open_questions` and remarks without a resolution
-          `features.open_remarks`: `list_task_entries(key, open=true)`;
+        - open questions `features.open_questions` live in discussions: `list_discussions(task=key)`
+          names each with its `open_questions`, a question is read by
+          `read_project_entries(key="TRK~7", types=["question", "answer"])`; remarks without a
+          resolution `features.open_remarks`: `list_task_entries(key, open=true)`;
         - discussions `discussion_count`: their conclusions set the work of the task with its
           sections: `list_discussions(task=key)` names the latest `conclusion` of each, its
           body is `read_project_entries(key="TRK~7", nos=[<no>])`;
-        - links `relations` (`child_count`, `blocks`, `blocked_by`, `relates`) and the open
-          blockers `state.blockers`, of them `state.hidden_blockers` in a closed project:
-          `list_task_links(key)`; children by status are in `state.children`;
+        - links `relations` and the open blockers `state.blockers`, of them
+          `state.hidden_blockers` in a closed project: `list_task_links(key)`; children by
+          status are in `state.children`;
         - project and area decisions the task relies on `decision_count`:
           `list_task_decisions(key)`;
         - entries filed after the sections were last edited `state.decisions_after_card`:
           `list_task_entries(key, types=["decision"], after_no=<no>)`, and
           `state.discussions_after_card`, conclusions and answers of people among them.
 
-        `state` is computed on read: last transition with its reason and the one latest
-        summary, with its `no`; a part cut at its limit is named in `cut`, and
-        `read_entries(key, nos=[no])` gives it whole in `payload`. Bodies and the
-        rest of the case come from `get_task_case(key, last=N)` and `read_entries`;
-        `last_entries` lines are the rows `list_task_entries` gives.
+        `state` is computed on read: last transition with its reason, an open `warning` and
+        the one latest summary, with its `no`; a part cut at its limit is named in `cut`, and
+        `read_entries(key, nos=[no])` gives it whole in `payload`. A fact stands once: the
+        status is `task.status`, blocked means `state.blockers` above 0. Bodies
+        and the rest of the case come from `get_task_case(key, page="last")` and
+        `read_entries`; `last_entries` lines are the rows `list_task_entries` gives.
         `transitions` lists the table's targets, not moves checked in advance: `transition`
-        checks them. `in_progress` is open when `blocked`, `deferred` and
+        checks them. `in_progress` is open when `state.blockers`, `deferred` and
         `open_blocking_questions` say so.
         """
         async with runtime.call() as (session, actor):
