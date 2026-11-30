@@ -389,6 +389,17 @@ async def test_add_summary_does_not_repeat_the_instructions_rule_on_when_to_file
     assert "follows each significant step" not in described
 
 
+async def test_list_attributes_names_the_path_to_the_history_of_an_attribute(
+    tools: list[Tool],
+) -> None:
+    """TRK-812#7: строка атрибута истории не несёт, описание называет путь к ней."""
+    list_attributes = next(tool for tool in tools if tool.name == "list_attributes")
+    described = "\n".join(text for _, text in model_reads(list_attributes))
+
+    assert "read_project_entries" in described
+    assert "attribute" in described
+
+
 async def test_update_task_names_the_assignee_overwrite_fact(tools: list[Tool]) -> None:
     """TRK-165 (правило 2.9): смена исполнителя перезаписывает прежнего и подшивает
     `assignee_changed`, без совета «спросить» (снят по TRK-140#18).

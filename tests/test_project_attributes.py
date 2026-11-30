@@ -25,6 +25,7 @@ from app.domain.errors import (
     EntryFieldsInvalidError,
     InvalidAttributeNameError,
 )
+from app.mcp.response_size import RESPONSE_LIMIT, response_length
 from app.services import attributes as service
 from app.services import case as case_service
 from app.services.auth import Actor
@@ -587,3 +588,39 @@ async def test_both_attribute_tools_are_in_the_task_set(
         names = {tool.name for tool in (await session.list_tools()).tools}
 
     assert {"set_attribute", "remove_attribute"} <= names
+
+
+async def test_mcp_list_attributes_walks_the_same_pairs_as_get_project(
+    mcp_session: Connect, task_secret: str, project: Project
+) -> None:
+    """TRK-812: на 55 значениях по 1 000 знаков обход `list_attributes` по `next_cursor` даёт
+    те же пары имя-значение в том же порядке, что `attributes` у `get_project`, для проекта и
+    для области, и каждая страница не длиннее предела ответа."""
+    async with mcp_session(task_secret) as session:
+        for owner in ("TRK", "TRK/core"):
+            for number in range(55):
+                name = f"{'Ab'[number % 2]}{number:02d}"
+                value = f"{number % 10}" * 1_000
+                await call(session, "set_attribute", key=owner, name=name, value=value)
+
+            card = await call(session, "get_project", key=owner)
+            walked: list[dict[str, str]] = []
+            pages = 0
+            cursor = None
+            while True:
+                arguments: dict[str, Any] = {"key": owner, "limit": 200}
+                if cursor:
+                    arguments["cursor"] = cursor
+                result = await session.call_tool("list_attributes", arguments)
+                assert response_length(result) <= RESPONSE_LIMIT
+                body = result.structured_content
+                assert body is not None
+                assert body["total"] == 55
+                walked += body["items"]
+                pages += 1
+                cursor = body["next_cursor"]
+                if cursor is None:
+                    break
+
+            assert pages > 1, "55 значений по 1 000 знаков не помещаются в одну страницу"
+            assert walked == card["attributes"]

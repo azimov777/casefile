@@ -7,6 +7,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.db.models.area import Area
 from app.db.models.attribute import AreaAttribute, Attribute, ProjectAttribute
 from app.db.models.project import Project
+from app.db.pagination import Page, decode_sort_cursor, encode_sort_cursor, resolve_limit
 
 
 def _owned(owner: Project | Area) -> tuple[type[Attribute], ColumnElement[bool]]:
@@ -42,6 +43,27 @@ class AttributeRepository:
         statement = select(model).where(owned).order_by(func.lower(model.name))
         return list((await self._session.scalars(statement)).all())
 
+    async def page_for(
+        self, owner: Project | Area, *, limit: int | None, cursor: str | None
+    ) -> Page[Attribute]:
+        """Страница атрибутов владельца в том же порядке, что `list_for`, и число всех.
+
+        Имя уникально внутри владельца без учёта регистра, поэтому курсор — нижний регистр
+        имени последней строки: тайбрейкера, кроме самой строки, не нужно.
+        """
+        size = resolve_limit(limit)
+        model, owned = _owned(owner)
+        key = func.lower(model.name)
+        total = await self._session.scalar(select(func.count()).select_from(model).where(owned))
+        statement = select(model).where(owned)
+        if cursor is not None:
+            values, _ = decode_sort_cursor(cursor, arity=1)
+            statement = statement.where(key > values[0])
+        rows = list((await self._session.scalars(statement.order_by(key).limit(size + 1))).all())
+        items = rows[:size]
+        next_cursor = None if len(rows) <= size else attribute_cursor(items[-1])
+        return Page(items=items, next_cursor=next_cursor, total=total or 0)
+
     async def add(self, owner: Project | Area, *, name: str, value: str) -> Attribute:
         """Заводит строку атрибута владельца и отправляет INSERT."""
         attribute: Attribute = (
@@ -57,3 +79,8 @@ class AttributeRepository:
         """Снимает строку. История остаётся в деле владельца — запись подшивает сценарий."""
         await self._session.delete(attribute)
         await self._session.flush()
+
+
+def attribute_cursor(attribute: Attribute) -> str:
+    """Курсор «после этого атрибута» для порядка по имени без учёта регистра."""
+    return encode_sort_cursor([attribute.name.lower()], attribute.id)

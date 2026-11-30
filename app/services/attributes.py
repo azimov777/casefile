@@ -27,7 +27,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models.area import Area
 from app.db.models.attribute import Attribute
 from app.db.models.entry import Entry
+from app.db.pagination import Page
 from app.db.repositories import AttributeRepository
+from app.db.repositories.attributes import attribute_cursor
 from app.domain.attributes import (
     attribute_lookup_name,
     normalize_attribute_reason,
@@ -60,6 +62,23 @@ async def list_attributes(
     """Нынешние значения всех атрибутов проекта или области, по имени без учёта
     регистра."""
     return await AttributeRepository(session).list_for(project)
+
+
+async def list_attributes_page(
+    session: AsyncSession,
+    project: CaseOwner,
+    *,
+    actor: Actor,
+    limit: int | None,
+    cursor: str | None,
+) -> Page[Attribute]:
+    """Страница нынешних значений в порядке `list_attributes` и число всех атрибутов."""
+    return await AttributeRepository(session).page_for(project, limit=limit, cursor=cursor)
+
+
+def cursor_after(attribute: Attribute) -> str:
+    """Курсор страницы, которая начинается сразу за `attribute`."""
+    return attribute_cursor(attribute)
 
 
 async def _lock_unfrozen(session: AsyncSession, owner: CaseOwner) -> None:

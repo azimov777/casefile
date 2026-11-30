@@ -19,6 +19,7 @@ from app.mcp.tools.registries import (
     archive_project,
     create_project,
     get_project,
+    list_attributes,
     list_participants,
     list_projects,
     register_participant,
@@ -33,6 +34,7 @@ from app.mcp.toolset import Toolset
 #: Инструменты группы: модуль на инструмент, в порядке `tools/list`.
 TOOLS: Sequence[ModuleType] = (
     get_project,
+    list_attributes,
     list_projects,
     list_participants,
     create_project,
