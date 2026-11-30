@@ -82,12 +82,16 @@ area (rules and facts of one part of it). The tracker does not make you read the
 not warn when you skip: skipping is how an agent redoes a choice already made, or follows
 a rule that was replaced. Read them every time you enter a task, a small one too.
 
-1. The whole project: `get_project(key="TRK")` — its decisions in force, its findings in
-   force and the list of its areas by address and title.
+1. The whole project: `get_project(key="TRK")` gives the card and the numbers
+   (`decision_count`, `finding_count`, `area_count`, ...), no lists. Read the decisions and
+   findings in force with `list_project_entries(key="TRK", types=["decision", "finding"],
+   in_force=true)`: titles and addresses by pages, `total` is how many there are, only
+   `next_cursor: null` ends the list. Page through it every time you enter a task.
 2. The area of the task: its address is `area` in `get_task` (`TRK/importer`). Read it
-   with the same call, `get_project(key="TRK/importer")`: decisions in force bind the work
-   in that area, findings in force are what is known about it. A task from before areas
-   were required may have none; then read the area whose description fits the work.
+   the same way, `list_project_entries(key="TRK/importer", types=["decision", "finding"],
+   in_force=true)`: decisions in force bind the work in that area, findings in force are
+   what is known about it. A task from before areas were required may have none; then read
+   the area whose description fits the work.
 3. The other parts the work touches. Read `list_areas(key="TRK")`: every row carries the
    area's title and description. For every part the goal or the output mentions
    besides the task's own area, read its area the same way. Do not read all of them, and
@@ -95,12 +99,10 @@ a rule that was replaced. Read them every time you enter a task, a small one too
    `TRK/importer` and `TRK/schema` alike.
    `list_see_also(key="TRK/importer")` names the areas readers of your area also read, each
    with a reason: open the ones whose reason fits your work, titles first.
-4. Titles first, bodies only of the entries you need. `get_project` gives titles and
+4. Titles first, bodies only of the entries you need. The lists give titles and
    addresses, not bodies. Pick the entries whose title is about your work and read just
    them: `read_project_entries(key="TRK/importer", nos=[3, 7])`. Do not read the whole
-   case. The titles of a case by pages, without bodies: `list_project_entries(key="TRK/importer",
-   types=["decision"], in_force=true)` lists the decisions in force, `total` is how many there
-   are, only `next_cursor: null` ends the list.
+   case. The attributes are `list_attributes(key="TRK")`.
 5. To find a note by a word, search instead of paging:
    `read_project_entries(key="TRK/importer", text="retry", in_force=true)` — `text` is a
    substring of titles and bodies, `in_force=true` drops the replaced ones. Searching is

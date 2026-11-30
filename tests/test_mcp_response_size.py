@@ -78,7 +78,6 @@ CHILD_TASKS = frozenset({"TRK-806", "TRK-807", "TRK-808", "TRK-809", "TRK-810"})
 #: ключ задачи, которая его правит. Запись снимает та же задача, когда правка уложила
 #: ответ в предел (строгий `xfail` иначе падает как `xpass`).
 OVER_LIMIT: dict[str, str] = {
-    "get_project": "TRK-806",
     "get_task": "TRK-807",
 }
 

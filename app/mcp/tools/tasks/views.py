@@ -28,8 +28,8 @@ class TaskProjectView(ProjectRefView):
     description: str = Field(
         description=(
             f'Short "what this is" of the project, up to {MAX_PROJECT_DESCRIPTION_LENGTH} '
-            "characters; may be empty. Attributes and the project's case are returned by "
-            "`get_project`"
+            "characters; may be empty. Attributes are listed by `list_attributes`, "
+            "the project's case by `list_project_entries`"
         )
     )
     archived_at: datetime | None = Field(

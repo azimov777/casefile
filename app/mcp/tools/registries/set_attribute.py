@@ -40,8 +40,8 @@ AttributeSetReasonArg = Annotated[
 # но оно остаётся в ответе: без него «ничего не подшито» (`no: null`) не отличить от
 # «подшито не то».
 class AttributeSetView(OverLimitMarked):
-    """Attribute after the call; the project or area with all attributes is returned
-    by `get_project`.
+    """Attribute after the call; every attribute of the project or area is listed by
+    `list_attributes`.
     """
 
     project_key: str = Field(description="Project key or area address")

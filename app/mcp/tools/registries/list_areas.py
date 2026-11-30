@@ -63,7 +63,7 @@ def register(tools: Toolset) -> None:
         `limit` above 46 gets `invalid_page_size`.
 
         `total` is the number of areas the call matches at the moment of reading. An area's
-        decisions and findings in force are listed by `get_project` with its address, their
+        decisions and findings in force are listed by `list_project_entries` with its address, their
         bodies by `read_project_entries`.
         """
         async with runtime.call() as (session, actor):

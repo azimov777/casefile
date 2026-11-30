@@ -2270,27 +2270,21 @@ async def test_get_project_carries_the_context_shared_by_its_tasks(
     async with mcp_session(task_secret) as session:
         read = await call(session, "get_project", key="trk")
 
-    index = read.pop("index")
     # Атрибутов у нового проекта нет (TRK-157), решений (TRK-554), заметок (TRK-657) и
-    # областей (TRK-555) тоже: списки пусты, а не пропущены, и число записей знания вне
-    # описи — нули по обоим типам.
+    # областей (TRK-555) тоже; списков в ответе нет вовсе, а числа — нули. Дело проекта
+    # открывается записью `created` (TRK-156): она одна.
     assert read == {
         "key": bare_project.key,
         "title": bare_project.title,
         "description": bare_project.description,
         "archived_at": None,
-        "attributes": [],
-        "decisions": [],
-        "findings": [],
-        "areas": [],
-        "see_also": [],
-        "index_omitted": {"decision": 0, "finding": 0},
+        "attribute_count": 0,
+        "decision_count": 0,
+        "finding_count": 0,
+        "area_count": 0,
+        "see_also_count": 0,
+        "entry_count": 1,
     }
-    # Дело проекта открывается записью `created` (TRK-156): опись едет той же строкой, что
-    # у задачи.
-    assert [(line["no"], line["type"], line["title"]) for line in index] == [
-        (1, "created", "Project created")
-    ]
 
 
 async def test_list_projects_is_the_entry_point_when_no_key_is_known(
@@ -2358,6 +2352,7 @@ async def test_the_main_scope_runs_the_registries(
             session, "update_participant", name="release_bot", description="Ведёт выкладки"
         )
         stored_project = await call(session, "get_project", key="OPS")
+        index = (await call(session, "list_project_entries", key="OPS"))["items"]
         participants = await call(session, "list_participants")
 
     # Ответ короткий: ключ или имя, канонизированные по регистру, и ничего сверх.
@@ -2369,24 +2364,20 @@ async def test_the_main_scope_runs_the_registries(
     # Итог правки — у того, кто его хранит: переименование не стёрло описание
     # («Дежурства» пережили `update_project` без своего поля), а `update_participant`
     # переписало только описание, не тронув род.
-    index = stored_project.pop("index")
     assert stored_project == {
         "key": "OPS",
         "title": "Эксплуатация и дежурства",
         "description": "Дежурства",
         "archived_at": None,
-        "attributes": [],
-        "decisions": [],
-        "findings": [],
-        "areas": [],
-        "see_also": [],
-        "index_omitted": {"decision": 0, "finding": 0},
+        "attribute_count": 0,
+        "decision_count": 0,
+        "finding_count": 0,
+        "area_count": 0,
+        "see_also_count": 0,
+        "entry_count": 2,
     }
     # Правка названия осталась в деле проекта (TRK-156), а не пропала без следа.
-    assert [(line["type"], line["facts"]) for line in index] == [
-        ("created", {"type": "created"}),
-        ("field_changed", {"type": "field_changed", "field": "title"}),
-    ]
+    assert [line["type"] for line in index] == ["created", "field_changed"]
     bot = next(item for item in participants["items"] if item["name"] == "release_bot")
     assert bot == {"kind": "agent", "name": "release_bot", "description": "Ведёт выкладки"}
 
