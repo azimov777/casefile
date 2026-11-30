@@ -1,4 +1,4 @@
-"""Блок `state` и краткий ответ `get_task(brief=true)` (TRK-579).
+"""Блок `state` и краткий ответ `get_task_brief` (TRK-579).
 
 Блок считается при чтении и ничего не хранит (TRK#154): тесты читают задачу
 после каждого шага работы агента и сверяют, что он показывает то, что было сделано, и
@@ -243,12 +243,19 @@ async def test_brief_has_only_the_header_state_features_and_transitions(
     async with mcp_session(task_secret) as session:
         declared = {tool.name: tool.output_schema for tool in (await session.list_tools()).tools}
         full = await call(session, "get_task", key=key)
-        brief = await call(session, "get_task", key=key, brief=True)
-        explicit = await call(session, "get_task", key=key, brief=False)
+        brief = await call(session, "get_task_brief", key=key)
+        tools = {tool.name: tool for tool in (await session.list_tools()).tools}
 
-    jsonschema.validate(brief, declared["get_task"])
+    # `brief` снят с `get_task` (TRK-847): краткий ответ — отдельный инструмент.
+    assert set(tools["get_task"].input_schema["properties"]) == {"key"}
+    assert set(tools["get_task_brief"].input_schema["properties"]) == {"key"}
+    full_schema = declared["get_task"]
+    assert {"relations", "decision_count", "discussion_count", "index"} <= set(
+        full_schema["required"]
+    )
+    assert full_schema["properties"]["task"] == {"$ref": "#/$defs/TaskView"}
+    jsonschema.validate(brief, declared["get_task_brief"])
     jsonschema.validate(full, declared["get_task"])
-    assert explicit == full
     assert list(brief) == ["state", "task", "parent", "features", "transitions"]
     assert set(brief["task"]) == {
         "key",
@@ -306,7 +313,7 @@ async def test_brief_names_the_parent_without_its_goal(
             description="Ребёнок",
             parent=open_task.key,
         )
-        brief = await call(session, "get_task", key=child["key"], brief=True)
+        brief = await call(session, "get_task_brief", key=child["key"])
 
     assert brief["parent"]["key"] == open_task.key
     assert "goal" not in brief["parent"]

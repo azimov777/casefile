@@ -7,10 +7,7 @@
 """
 
 from collections.abc import Mapping
-from typing import Annotated
 
-import pydantic_core
-from mcp_types import CallToolResult, TextContent
 from pydantic import BaseModel, Field
 
 from app.db.models.entry import Entry
@@ -18,7 +15,7 @@ from app.domain.links import LinkKind
 from app.mcp.arguments import TaskKeyArg
 from app.mcp.enums import TaskStatusSchema
 from app.mcp.tools.case.views import EntryView, HeadingView, entry, heading
-from app.mcp.tools.tasks.state import TaskBriefCardView, TaskStateView, task_state
+from app.mcp.tools.tasks.state import TaskStateView, task_state
 from app.mcp.tools.tasks.views import FeaturesView, TaskView, features, task
 from app.mcp.toolset import READ_ONLY, Toolset
 from app.services import case as case_service
@@ -61,27 +58,22 @@ def relations(package: TaskPackage) -> RelationsView:
 
 # Пакет преемника: всё, что нужно агенту с чистым контекстом, одним вызовом.
 class TaskPackageView(BaseModel):
-    """Task package, `state` first; `brief=true` leaves out all but the fields it names."""
+    """Task package, `state` first."""
 
     state: TaskStateView
-    task: TaskView | TaskBriefCardView
+    task: TaskView
     #: Родитель — единственная связь, названная ключом и названием; цели у него здесь нет
     #: (TRK-859): она в его собственном `get_task`.
     parent: LinkOtherView | None
-    #: Поля ниже в кратком ответе отсутствуют (`brief=true`), поэтому в схеме не обязательны.
-    relations: RelationsView = Field(default=None)  # type: ignore[assignment]
+    relations: RelationsView
     decision_count: int = Field(
-        default=None,  # type: ignore[assignment]
         description="How many project and area decisions the task relies on",
     )
     features: FeaturesView
     summary: EntryView | None = None
-    discussion_count: int = Field(
-        default=None,  # type: ignore[assignment]
-        description="How many discussions the task is attached to",
-    )
+    discussion_count: int = Field(description="How many discussions the task is attached to")
     transitions: list[TaskStatusSchema]
-    index: list[HeadingView] = Field(default=None)  # type: ignore[assignment]
+    index: list[HeadingView]
 
 
 def task_package(package: TaskPackage, titles: Mapping[str, str] | None = None) -> TaskPackageView:
@@ -107,48 +99,9 @@ def task_package(package: TaskPackage, titles: Mapping[str, str] | None = None) 
     )
 
 
-def brief_package(package: TaskPackage) -> CallToolResult:
-    """Краткий ответ `brief=true`: шапка, родитель без цели, признаки, `state`, переходы.
-
-    Поля, которых в кратком ответе нет, не присылаются вовсе, а не пустыми: ключ с `null`
-    стоил бы токенов, ради которых режим и заведён. Ответ собирается вручную, потому что
-    SDK сериализует модель с её умолчаниями; форму он по-прежнему сверяет со схемой. Текст —
-    компактный JSON без отступов: ради токенов режим и заведён, а отступ в два пробела
-    прибавляет к краткому ответу четверть.
-    """
-    item = package.task
-    data = {
-        "state": task_state(package),
-        "task": TaskBriefCardView(
-            key=item.key,
-            title=item.title,
-            status=item.status,
-            assignee=item.assignee,
-            priority=item.priority,
-            area=None if item.area is None else item.area.address,
-            version=item.version,
-            updated_at=item.updated_at,
-        ),
-        "parent": None if package.parent is None else link_other(package.parent),
-        "features": features(package.features),
-        "transitions": list(package.transitions),
-    }
-    structured = pydantic_core.to_jsonable_python(data)
-    text = pydantic_core.to_json(data).decode()
-    return CallToolResult(
-        content=[TextContent(type="text", text=text)], structured_content=structured
-    )
-
-
 def package_entries(package: TaskPackage) -> list[Entry]:
     """Записи, которые пакет отдаёт целиком: у их ссылок берутся названия целей."""
     return [] if package.summary is None else [package.summary]
-
-
-BriefArg = Annotated[
-    bool,
-    Field(description="`true`: `state`, a short header, `parent`, `features`, `transitions` only"),
-]
 
 
 def register(tools: Toolset) -> None:
@@ -156,11 +109,10 @@ def register(tools: Toolset) -> None:
     runtime = tools.runtime
 
     @tools.tool(title="Get task", annotations=READ_ONLY)
-    async def get_task(key: TaskKeyArg, brief: BriefArg = False) -> TaskPackageView:
+    async def get_task(key: TaskKeyArg) -> TaskPackageView:
         """Returns one task in a single call: `state` first, card, `parent`, computed features,
         latest summary, case index and transition targets. Every list that can grow comes as a
-        number, and the method that lists it is named below. `brief=true` returns `state`, a
-        short `task` header, `parent`, `features` and `transitions` only.
+        number, and the method that lists it is named below.
 
         Counts and the methods that list them:
         - open questions `features.open_questions` and remarks without a resolution
@@ -188,8 +140,6 @@ def register(tools: Toolset) -> None:
         """
         async with runtime.call() as (session, actor):
             package = await tasks_service.read_task_package(session, key, actor=actor)
-            if brief:
-                return brief_package(package)  # type: ignore[return-value]
             return task_package(
                 package,
                 await case_service.entry_ref_titles(session, package_entries(package), actor=actor),

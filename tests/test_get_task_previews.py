@@ -56,7 +56,7 @@ async def test_every_list_is_a_number_and_a_method_lists_it(
         for blocker in blockers:
             await call(session, "link", key=key, kind="blocked_by", other=blocker["key"])
         package = await call(session, "get_task", key=key)
-        brief = await call(session, "get_task", key=key, brief=True)
+        brief = await call(session, "get_task_brief", key=key)
         discussions = await call(session, "list_discussions", task=key)
         open_rows = await call(session, "list_task_entries", key=key, open=True)
         links = await call(session, "list_task_links", key=key)

@@ -39,7 +39,7 @@ Read before you act, because the case already holds choices you must not redo:
 - entries newer than the summary — `read_entries(key="TRK-42", after_no=<no of the summary>)`;
 - decisions and attempts, failed ones included — `read_entries(key="TRK-42", types=["decision", "attempt"])`;
 - if there is a `parent`: its summary and its decisions bind this task —
-  `get_task(key="TRK-40")`, `read_entries(key="TRK-40", types=["decision"])`;
+  `get_task(key="TRK-40")` (`get_task_brief` only shows where a task stands, not its work), `read_entries(key="TRK-40", types=["decision"])`;
 - `relations` of `get_task` counts the other links (children, `blocks`, `blocked_by`,
   `relates`); `list_task_links(key="TRK-42")` lists them page by page, one line each: `key`,
   `this_task_is` (the role of the task you asked about: `blocks` means it blocks `key`),
@@ -403,7 +403,7 @@ moment comes: no entry, no move. The feature `deferred` turns `false` on the nex
 and the task is a candidate again, so do not take a task while `deferred` is `true`:
 `in_progress` answers `task_deferred`. Select candidates with `deferred: false` (step
 "Before you start"). To lift the wait earlier, `update_task(key="TRK-42",
-changes={"not_before": null})`. `get_task` shows `deferred` in `features` and, without `brief`, the
+changes={"not_before": null})`. `get_task` shows `deferred` in `features` and the
 date as `not_before`; `search_tasks` returns it in `fields`. It is not a deadline: the tracker reminds no one.
 
 **A question addressed to you** gets `answer(key=<discussion address or task key>,

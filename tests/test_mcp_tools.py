@@ -73,6 +73,7 @@ from conftest import (
 #: Инструменты рабочего цикла — ровно те, что перечислены в TRK#181.
 TASK_TOOLS = {
     "get_task",
+    "get_task_brief",
     "read_entries",
     "list_task_entries",
     "search_tasks",
@@ -227,6 +228,7 @@ async def test_an_unknown_token_is_refused_before_the_list_is_built(
 TOOL_ANNOTATIONS: dict[str, tuple[bool, bool, bool]] = {
     # Читающие: ничего не меняют, повтор всегда безопасен.
     "get_task": (True, False, True),
+    "get_task_brief": (True, False, True),
     "search_tasks": (True, False, True),
     "get_project": (True, False, True),
     "list_projects": (True, False, True),
@@ -425,7 +427,7 @@ async def test_an_argument_refusal_names_the_accepted_arguments_and_the_nested_f
             body="лишнее",
         )
         misplaced = await refuse(session, "close_task", key=key, done="Закрыл")
-        package = await call(session, "get_task", key=key, brief=True)
+        package = await call(session, "get_task_brief", key=key)
 
     assert "extra_forbidden" in extra
     for name in ("key", "done", "remaining", "blockers", "next_step"):

@@ -1,4 +1,4 @@
-"""Блок `state` и краткий ответ `get_task(brief=true)` в формах MCP (TRK-579).
+"""Блок `state` и краткий ответ `get_task_brief` в формах MCP (TRK-579).
 
 Блок считает домен (`app/domain/state.py`), здесь только форма. Скаляры те же, что у
 `TaskStateRead` и `TaskBriefRead` в REST, а списки — числом (TRK-866): REST отдаёт их
