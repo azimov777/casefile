@@ -164,6 +164,20 @@ AfterNoArg = Annotated[
     int | None, Field(description="Only entries filed after the entry with this number")
 ]
 
+BodyFromArg = Annotated[
+    int,
+    Field(
+        ge=0,
+        description=(
+            "Characters to skip at the start of every body shown: `0` from the start. A "
+            "body longer than "
+            f"{limits.ENTRY_BODY.hard} characters comes cut, with `body_truncated` and "
+            "`body_length`; pass the entry's `no` in `nos` and `body_from` equal to the "
+            "characters already read to get the next part"
+        ),
+    ),
+]
+
 AttributeArg = Annotated[
     str | None,
     Field(

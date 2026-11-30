@@ -8,10 +8,17 @@ from pydantic import Field
 from app.db.models.area import Area
 from app.domain.discussions import is_discussion_address
 from app.mcp.arguments import CaseAddressArg, CursorArg, LimitArg
-from app.mcp.tools.case.arguments import AfterNoArg, AttributeArg, EntryNosArg, EntryTypesArg
-from app.mcp.tools.case.views import EntryView, entry
+from app.mcp.tools.case.arguments import (
+    AfterNoArg,
+    AttributeArg,
+    BodyFromArg,
+    EntryNosArg,
+    EntryTypesArg,
+)
+from app.mcp.tools.case.entry_pages import EntryPageView, entries_page
+from app.mcp.tools.case.views import entry
 from app.mcp.toolset import READ_ONLY, Toolset
-from app.mcp.views import PageView, page
+from app.mcp.views import PageView
 from app.services import areas as areas_service
 from app.services import case as case_service
 from app.services import discussions as discussions_service
@@ -53,9 +60,10 @@ def register(tools: Toolset) -> None:
         text: EntryTextArg = None,
         in_force: InForceArg = None,
         after_no: AfterNoArg = None,
+        body_from: BodyFromArg = 0,
         limit: LimitArg = None,
         cursor: CursorArg = None,
-    ) -> PageView[EntryView]:
+    ) -> PageView[EntryPageView]:
         """Returns the entry bodies of a project's, area's or discussion's case, payload
         included, ordered by entry number.
 
@@ -74,7 +82,8 @@ def register(tools: Toolset) -> None:
         successor's number. A decision with status `rejected` or `removed` was withdrawn by
         a human and has no successor (`superseded_by` is null); it is not in force.
 
-        The references of an entry come with the titles of their targets, as in
+        The references of an entry come with the titles of their targets, and the page
+        ends by size with `next_cursor`, a cut body is finished by `body_from`, as in
         `read_entries`.
         """
         async with runtime.call() as (session, actor):
@@ -95,17 +104,17 @@ def register(tools: Toolset) -> None:
                 )
                 attached = await files_service.entry_attachments(session, found.items)
                 titles = await case_service.entry_ref_titles(session, found.items, actor=actor)
-                return page(
-                    (
-                        entry(
-                            item,
-                            discussion=discussion.address,
-                            titles=titles,
-                            files=attached.get(item.id),
-                        )
-                        for item in found.items
+                return entries_page(
+                    found.items,
+                    lambda item: entry(
+                        item,
+                        discussion=discussion.address,
+                        titles=titles,
+                        files=attached.get(item.id),
                     ),
-                    next_cursor=found.next_cursor,
+                    service_cursor=found.next_cursor,
+                    cursor_key=lambda view: view.no,
+                    body_from=body_from,
                 )
             owner = await areas_service.get_owner(session, key)
             listed = await case_service.list_project_entries(
@@ -123,8 +132,9 @@ def register(tools: Toolset) -> None:
             )
             attached = await files_service.entry_attachments(session, listed.items)
             titles = await case_service.entry_ref_titles(session, listed.items, actor=actor)
-            return page(
-                (
+            return entries_page(
+                listed.items,
+                lambda item: (
                     entry(
                         item,
                         area=owner.address,
@@ -140,7 +150,8 @@ def register(tools: Toolset) -> None:
                         titles=titles,
                         files=attached.get(item.id),
                     )
-                    for item in listed.items
                 ),
-                next_cursor=listed.next_cursor,
+                service_cursor=listed.next_cursor,
+                cursor_key=lambda view: view.no,
+                body_from=body_from,
             )
