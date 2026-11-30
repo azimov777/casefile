@@ -45,6 +45,8 @@ from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.context import Context
+from mcp_types import CallToolResult, InputRequiredResult
 from sqlalchemy import text
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -65,6 +67,7 @@ from app.mcp.oauth import (
     authorization_enabled,
     declare_scope,
 )
+from app.mcp.response_size import with_compact_text
 from app.mcp.runtime import Runtime, headers_middleware
 from app.mcp.skills import SKILLS_DIR, CasefileSkills, advertise_on_handshake
 from app.mcp.tools import register_tools
@@ -122,6 +125,19 @@ class CasefileServer(MCPServer):
     def __init__(self, *args: Any, casefile_settings: Settings, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._casefile_settings = casefile_settings
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        """Вызов инструмента с общей сборкой блоков: текст — тот же компактный JSON, что структура.
+
+        Единая точка для всех инструментов (TRK-805): правку текста не повторяет каждый из них,
+        а новый получает её сам. Предел длины описан в `app/mcp/response_size.py`.
+        """
+        result = await super().call_tool(name, arguments, context)
+        if isinstance(result, CallToolResult):
+            return with_compact_text(result)
+        return result
 
     def streamable_http_app(self, **kwargs: Any) -> Starlette:
         if kwargs.get("transport_security") is None:
