@@ -37,13 +37,22 @@ from app.domain.write_limits import (
     CONCLUSION_DECIDED,
     ENTRY_BODY,
     OPTION_TEXT,
+    PARTICIPANT_DESCRIPTION,
     QUESTION_BODY,
+    REASON,
     SUMMARY_BLOCKERS,
     SUMMARY_DONE,
     SUMMARY_NEXT_STEP,
     SUMMARY_REMAINING,
     SUMMARY_UNMEASURED,
+    TASK_CHECK,
+    TASK_CONSTRAINTS,
+    TASK_CONTEXT,
+    TASK_DESCRIPTION,
+    TASK_GOAL,
+    TASK_OUTPUT,
     VERDICT_EVIDENCE,
+    TextLimit,
 )
 from app.mcp.response_size import RESPONSE_LIMIT, response_length
 from app.services import areas as areas_service
@@ -91,7 +100,7 @@ CHILDREN = 100
 LINKS = 100
 DISCUSSIONS = 250
 FILES = 250
-CHECKS = 100
+CHECKS = 4  # сумма длин проверок ограничена (TASK_CHECKS_TOTAL), объём даёт число элементов
 
 
 def body_of(number: int) -> int:
@@ -117,14 +126,18 @@ class World:
     decision_nos: list[int] = field(default_factory=list)
 
 
-def sections(size: int, checks: int = 1) -> dict[str, Any]:
-    text = big(size)
+def sections(full: bool, checks: int = 1) -> dict[str, Any]:
+    """Разделы задачи: короткие или каждый на предельной длине H (`write_limits`)."""
+
+    def text(limit: TextLimit) -> str:
+        return big(limit.hard if full else 80)
+
     return {
-        "goal": text,
-        "context": text,
-        "constraints": text,
-        "output": text,
-        "checks": [big(2_000 if checks > 1 else 80, "проверка ") for _ in range(checks)],
+        "goal": text(TASK_GOAL),
+        "context": text(TASK_CONTEXT),
+        "constraints": text(TASK_CONSTRAINTS),
+        "output": text(TASK_OUTPUT),
+        "checks": [big(TASK_CHECK.hard if full else 80, "проверка ") for _ in range(checks)],
     }
 
 
@@ -132,16 +145,15 @@ async def new_task(
     world: World,
     title: str,
     *,
-    size: int = 80,
+    full: bool = False,
     checks: int = 1,
     parent: str | None = None,
-    description_size: int | None = None,
 ) -> str:
     arguments: dict[str, Any] = {
         "project": "TRK",
         "title": title,
-        "description": big(description_size or size),
-        "sections": sections(size, checks),
+        "description": big(TASK_DESCRIPTION.hard if full else 80),
+        "sections": sections(full, checks),
         "area": "TRK/core",
         "assignee": "owner",
     }
@@ -216,7 +228,7 @@ async def build(session: ClientSession, world: World) -> None:
         world.decision_nos.append(int(added["no"]))
 
     # Большая задача: все разделы по предельной длине, сто проверок, дело в сотни записей.
-    big_task = await new_task(world, big(255, "Большая задача "), size=65_536, checks=CHECKS)
+    big_task = await new_task(world, big(255, "Большая задача "), full=True, checks=CHECKS)
     assert big_task == world.big_task, big_task
     await into_work(world, big_task)
     await call(
@@ -251,8 +263,7 @@ async def build(session: ClientSession, world: World) -> None:
             await new_task(
                 world,
                 big(255, f"Задача {number} "),
-                size=body_of(number),
-                description_size=body_of(number),
+                full=number % 10 == 0,
             )
         )
     for other in world.bulk[:LINKS]:
@@ -485,8 +496,8 @@ async def _create_task(world: World) -> CallToolResult:
         "create_task",
         project="TRK",
         title=big(255),
-        description=big(65_536),
-        sections=sections(65_536, checks=CHECKS),
+        description=big(TASK_DESCRIPTION.hard),
+        sections=sections(True, checks=CHECKS),
         area="TRK/core",
         decisions=[f"TRK#{no}" for no in world.decision_nos[:20]],
     )
@@ -498,7 +509,7 @@ async def _update_task(world: World) -> CallToolResult:
         world,
         "update_task",
         key=world.spare["update"],
-        changes={"description": big(65_536), "goal": big(65_536)},
+        changes={"description": big(TASK_DESCRIPTION.hard), "goal": big(TASK_GOAL.hard)},
     )
 
 
@@ -536,7 +547,7 @@ async def _move_task(world: World) -> CallToolResult:
         key=world.spare["move"],
         project="OTH",
         area="OTH/core",
-        reason=big(65_536),
+        reason=big(REASON.hard),
     )
 
 
@@ -570,12 +581,12 @@ async def _update_project(world: World) -> CallToolResult:
 
 @case("archive_project")
 async def _archive_project(world: World) -> CallToolResult:
-    return await raw(world, "archive_project", key="OTH", reason=big(65_536))
+    return await raw(world, "archive_project", key="OTH", reason=big(REASON.hard))
 
 
 @case("restore_project")
 async def _restore_project(world: World) -> CallToolResult:
-    return await raw(world, "restore_project", key="OTH", reason=big(65_536))
+    return await raw(world, "restore_project", key="OTH", reason=big(REASON.hard))
 
 
 @case("set_attribute")
@@ -586,13 +597,15 @@ async def _set_attribute(world: World) -> CallToolResult:
         key="TRK",
         name="attribute-00",
         value=big(1_000),
-        reason=big(65_536),
+        reason=big(REASON.hard),
     )
 
 
 @case("remove_attribute")
 async def _remove_attribute(world: World) -> CallToolResult:
-    return await raw(world, "remove_attribute", key="TRK", name="attribute-01", reason=big(65_536))
+    return await raw(
+        world, "remove_attribute", key="TRK", name="attribute-01", reason=big(REASON.hard)
+    )
 
 
 @case("register_participant")
@@ -602,13 +615,15 @@ async def _register_participant(world: World) -> CallToolResult:
         "register_participant",
         kind="agent",
         name="BigAgent",
-        description=big(2_000),
+        description=big(PARTICIPANT_DESCRIPTION.hard),
     )
 
 
 @case("update_participant")
 async def _update_participant(world: World) -> CallToolResult:
-    return await raw(world, "update_participant", name="BigAgent", description=big(2_000))
+    return await raw(
+        world, "update_participant", name="BigAgent", description=big(PARTICIPANT_DESCRIPTION.hard)
+    )
 
 
 @case("request_file_upload")
@@ -658,7 +673,7 @@ async def _area_required(world: World) -> CallToolResult:
         project="TRK",
         title="Без области",
         description="Область не названа",
-        sections=sections(80),
+        sections=sections(False),
     )
 
 
