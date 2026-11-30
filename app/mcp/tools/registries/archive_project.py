@@ -1,6 +1,7 @@
 """Инструмент `archive_project`: заморозить проект или область с причиной."""
 
 from app.db.models.area import Area
+from app.domain import write_limits as limits
 from app.mcp.arguments import CaseOwnerKeyArg
 from app.mcp.tools.registries.arguments import ProjectReasonArg
 from app.mcp.tools.registries.views import ProjectArchiveView, project_archive
@@ -33,10 +34,13 @@ def register(tools: Toolset) -> None:
         """
         async with runtime.call() as (session, actor):
             owner = await areas_service.get_owner(session, key)
+            check = limits.WriteLimits()
+            check.text("reason", reason, limits.REASON)
+            marks = check.finish(key=key)
             if isinstance(owner, Area):
                 entry = await areas_service.archive_area(session, owner, actor=actor, reason=reason)
             else:
                 entry = await projects_service.archive_project(
                     session, owner, actor=actor, reason=reason
                 )
-            return project_archive(owner, entry)
+            return project_archive(owner, entry, over_limit=marks)

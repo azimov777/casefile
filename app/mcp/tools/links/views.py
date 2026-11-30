@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel, Field
 
+from app.mcp.views import OverLimitMarked
+
 
 # Ответ `link` и `unlink`: номера записей, которые вызов подшил в оба дела.
 #
@@ -23,3 +25,7 @@ class LinkFilingView(BaseModel):
         )
     )
     other_entry: int = Field(description="Number of the same entry in the case of `other`")
+
+
+class LinkAddedView(LinkFilingView, OverLimitMarked):
+    """Entries filed by `link`; `over_limit` appears when `reason` exceeded its limit."""
