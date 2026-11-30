@@ -129,9 +129,9 @@ class Settings(BaseSettings):
         description=(
             "Characters of a long text (the task description, one of its five sections) "
             "that `search_tasks` returns before clipping it. The clip is always reported "
-            "next to the value, and the whole task is one `get_task` away. Nothing else "
-            "is clipped: an entry body is asked for by number and has nowhere else to be "
-            "read from"
+            "next to the value, and the whole task is one `get_task` away. It does not "
+            "apply to entry bodies: the pages of case entries cut a long body at the "
+            "entry write limit, and its rest is read by `body_from`"
         ),
     )
 

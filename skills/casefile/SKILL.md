@@ -38,6 +38,10 @@ Read before you act, because the case already holds choices you must not redo:
   `list_task_entries(key="TRK-42")`; `open=true` keeps unresolved remarks and unanswered questions;
 - entries newer than the summary — `read_entries(key="TRK-42", after_no=<no of the summary>)`;
 - decisions and attempts, failed ones included — `read_entries(key="TRK-42", types=["decision", "attempt"])`;
+- a page of entries may hold fewer than `limit` of them, and only `next_cursor: null` ends the
+  list; an entry with `body_truncated` has a longer stored body of `body_length` characters —
+  read the rest with `read_entries(key="TRK-42", nos=[<no>], body_from=<characters read>)`
+  (`read_project_entries` for a project, area or discussion);
 - if there is a `parent`: its summary and its decisions bind this task —
   `get_task(key="TRK-40")` (`get_task_brief` only shows where a task stands, not its work), `read_entries(key="TRK-40", types=["decision"])`;
 - `relations` of `get_task` counts the other links (children, `blocks`, `blocked_by`,

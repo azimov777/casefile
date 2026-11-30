@@ -7,9 +7,10 @@ from pydantic import Field
 from app.domain.journal import JOURNAL_START, MAX_TASK_KEYS, MAX_WAIT_SECONDS
 from app.mcp.arguments import CursorArg, LimitArg
 from app.mcp.tools.case.arguments import EntryTypesArg
-from app.mcp.tools.case.views import EntryView, entry
+from app.mcp.tools.case.entry_pages import EntryPageView, entries_page
+from app.mcp.tools.case.views import entry
 from app.mcp.toolset import READ_ONLY, Toolset
-from app.mcp.views import PageView, page
+from app.mcp.views import PageView
 from app.services import case as case_service
 from app.services import files as files_service
 from app.services import journal as journal_service
@@ -58,7 +59,7 @@ TimeoutArg = Annotated[
 ]
 
 
-class JournalPageView(PageView[EntryView]):
+class JournalPageView(PageView[EntryPageView]):
     """One page of journal entries and the head of the journal."""
 
     head: int = Field(
@@ -91,7 +92,9 @@ def register(tools: Toolset) -> None:
         as a matching entry appears, and after `timeout` seconds at the latest. The next
         call continues from the `seq` of the last entry received; `head` is the highest
         `seq` of the selection, so `timeout=0` and then `after=head` waits only for new
-        entries. Each `refs` item names its target by `title`, as `read_entries` does. With
+        entries. Each `refs` item names its target by `title`, as `read_entries` does. A page
+        can end sooner than `limit` by its size, `next_cursor` continues it; a cut body
+        (`body_truncated`) is read by its address in `read_entries` or `read_project_entries`. With
         `types=["answer"]` and `task`, one call covers an answer expected within `timeout`.
 
         Entries already filed in one case, by number, are returned by `read_entries` and
@@ -119,19 +122,18 @@ def register(tools: Toolset) -> None:
             titles = await case_service.entry_ref_titles(
                 session, [item.entry for item in listed.items], actor=actor
             )
-            shown = page(
-                (
-                    entry(
-                        item.entry,
-                        files=attached.get(item.entry.id),
-                        titles=titles,
-                        task_key=item.task_key,
-                        project_key=item.project_key,
-                        area=item.area,
-                        discussion=item.discussion,
-                    )
-                    for item in listed.items
+            shown = entries_page(
+                listed.items,
+                lambda item: entry(
+                    item.entry,
+                    files=attached.get(item.entry.id),
+                    titles=titles,
+                    task_key=item.task_key,
+                    project_key=item.project_key,
+                    area=item.area,
+                    discussion=item.discussion,
                 ),
-                next_cursor=listed.next_cursor,
+                service_cursor=listed.next_cursor,
+                cursor_key=lambda view: view.seq,
             )
-            return JournalPageView(**shown.model_dump(), head=head)
+            return JournalPageView(items=shown.items, next_cursor=shown.next_cursor, head=head)

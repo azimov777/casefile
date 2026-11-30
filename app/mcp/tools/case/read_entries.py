@@ -1,10 +1,11 @@
 """Инструмент `read_entries`: тела записей одного дела по номерам, типам и «после»."""
 
 from app.mcp.arguments import CursorArg, LimitArg, TaskKeyArg
-from app.mcp.tools.case.arguments import AfterNoArg, EntryNosArg, EntryTypesArg
-from app.mcp.tools.case.views import EntryView, entry
+from app.mcp.tools.case.arguments import AfterNoArg, BodyFromArg, EntryNosArg, EntryTypesArg
+from app.mcp.tools.case.entry_pages import EntryPageView, entries_page
+from app.mcp.tools.case.views import entry
 from app.mcp.toolset import READ_ONLY, Toolset
-from app.mcp.views import PageView, page
+from app.mcp.views import PageView
 from app.services import case as case_service
 from app.services import files as files_service
 from app.services import tasks as tasks_service
@@ -20,9 +21,10 @@ def register(tools: Toolset) -> None:
         nos: EntryNosArg = None,
         types: EntryTypesArg = None,
         after_no: AfterNoArg = None,
+        body_from: BodyFromArg = 0,
         limit: LimitArg = None,
         cursor: CursorArg = None,
-    ) -> PageView[EntryView]:
+    ) -> PageView[EntryPageView]:
         """Returns entry bodies of one task's case, with payload, in number order.
 
         Filters combine with `and`: `types=["summary"]` gives every summary, `after_no`
@@ -38,6 +40,11 @@ def register(tools: Toolset) -> None:
         or discussion it points at; a URL, a missing target and a target of a closed
         project have none. A title cut at its limit ends with `…` and `title_length`
         gives the full length; the target itself is read by its address.
+
+        The page ends before the entry that would take the answer past its size, so it
+        may hold fewer than `limit` entries: only `next_cursor: null` marks the last
+        page. A long body comes cut, with `body_truncated` and `body_length`; its rest
+        is read by `nos` of that one entry and `body_from`.
 
         Entries of many cases in one stream, with a wait for new ones, come from
         `wait_journal`.
@@ -61,16 +68,16 @@ def register(tools: Toolset) -> None:
                 actor=actor,
                 lifts=[ref for refs in listed.lifts.values() for ref in refs],
             )
-            return page(
-                (
-                    entry(
-                        item,
-                        task_key=task.key,
-                        lifted_by=listed.lifts.get(item.no),
-                        titles=titles,
-                        files=attached.get(item.id),
-                    )
-                    for item in listed.items
+            return entries_page(
+                listed.items,
+                lambda item: entry(
+                    item,
+                    task_key=task.key,
+                    lifted_by=listed.lifts.get(item.no),
+                    titles=titles,
+                    files=attached.get(item.id),
                 ),
-                next_cursor=listed.next_cursor,
+                service_cursor=listed.next_cursor,
+                cursor_key=lambda view: view.no,
+                body_from=body_from,
             )

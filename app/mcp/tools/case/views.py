@@ -523,7 +523,10 @@ class EntryView(BaseModel):
     ) -> dict[str, Any]:
         """Убирает `status` и `superseded_by`, когда статуса у записи нет, и `lifted_by`,
         когда запись не черновик."""
-        dumped: dict[str, Any] = handler(self)
+        return self._prune(handler(self))
+
+    def _prune(self, dumped: dict[str, Any]) -> dict[str, Any]:
+        """Правило сериализатора; наследник добавляет к нему своё и повторяет сериализатор."""
         if self.status is None:
             dumped.pop("status", None)
             dumped.pop("superseded_by", None)
