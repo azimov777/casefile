@@ -58,6 +58,7 @@ from app.domain.write_limits import (
 )
 from app.mcp.response_size import RESPONSE_LIMIT, response_length
 from app.mcp.tools.discussions.list_discussions import MAX_DISCUSSIONS_PAGE
+from app.mcp.tools.files.list_files import MAX_FILES_PAGE
 from app.mcp.tools.links.list_see_also import MAX_SEE_ALSO_PAGE
 from app.mcp.tools.registries.list_areas import MAX_AREAS_PAGE
 from app.services import areas as areas_service
@@ -79,8 +80,6 @@ CHILD_TASKS = frozenset({"TRK-806", "TRK-807", "TRK-808", "TRK-809", "TRK-810"})
 OVER_LIMIT: dict[str, str] = {
     "get_project": "TRK-806",
     "get_task": "TRK-807",
-    "list_files": "TRK-810",
-    "delete_files": "TRK-810",
 }
 
 
@@ -364,7 +363,7 @@ simple("read_entries", key="TRK-1", limit=200)
 simple("read_project_entries", key="TRK", limit=200)
 simple("wait_journal", project="TRK", after=0, limit=200, timeout=0)
 simple("list_discussions", project="TRK", limit=MAX_DISCUSSIONS_PAGE)
-simple("list_files", project="TRK", limit=200)
+simple("list_files", project="TRK", limit=MAX_FILES_PAGE)
 simple("list_task_links", key="TRK-1", limit=97)
 simple("list_areas", key="TRK", include_archived=True, limit=MAX_AREAS_PAGE)
 simple("list_see_also", key=f"TRK/{area_key(0)}", limit=MAX_SEE_ALSO_PAGE)
