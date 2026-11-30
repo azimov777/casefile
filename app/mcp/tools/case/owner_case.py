@@ -1,31 +1,28 @@
-"""Общая часть `get_project_case`, `get_area_case` и `get_discussion_case` (TRK-876, решение
-TRK~48#5): шапка, порядок чтения и набор страницы по `last`, `since` и `cursor`.
+"""Общая часть `get_project_case`, `get_area_case` и `get_discussion_case` (TRK-876, TRK-877):
+шапка и страница дела по окну чтения.
 
-Страницу, вид записи и курсор держит `case_pages.py`, как у `get_task_case`. Здесь то, чего
-у трёх дел одинаково и нет у дела задачи: владелец без задачи и числа записей и порядок по
-умолчанию. Дело задачи читают от начала, а у проекта и области сотни записей, и первая
-страница «от старых» — давно заменённое: без `last`, `since` и курсора они отдают
-последние записи. `since` без `last` ведёт вперёд от даты, а курсор продолжает тот порядок,
-которым получен.
+Окно — порядок, начало, курсор и `query` — то же, что у `get_task_case` и `read_*`
+(`app/services/case_window.py`). Здесь то, чего у дела задачи нет: владелец без задачи и
+статусы решений проекта и области.
 """
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from datetime import UTC, datetime
+from collections.abc import Callable, Mapping, Sequence
 
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models.discussion import Discussion
 from app.db.models.entry import Entry
-from app.db.pagination import Page, resolve_limit
 from app.domain.files import FileCard
-from app.mcp.tools.case.case_pages import CaseEntryView, case_page, header_reserve
+from app.mcp.tools.case.case_pages import CaseEntryView, fit_case, header_reserve
 from app.mcp.tools.case.views import EntryView
 from app.mcp.toolset import Toolset
-from app.mcp.views import PageView
+from app.mcp.views import PositionView
 from app.services import case as case_service
+from app.services import case_window
 from app.services import files as files_service
 from app.services.auth import Actor
-from app.services.decisions import Standing
+from app.services.decisions import CaseOwner, Standing
 
 __all__ = ["OwnerCaseView", "OwnerView", "owner_case"]
 
@@ -37,26 +34,15 @@ class OwnerView(BaseModel):
     title: str
 
 
-class OwnerCaseView(BaseModel):
+class OwnerCaseView(PositionView):
     """One page of a case: the header, then the entries one after another."""
 
     owner: OwnerView
-    total: int = Field(description="How many entries the whole case holds, of every type")
     items: list[CaseEntryView]
-    next_cursor: str | None = Field(
-        description=(
-            "Cursor of the next page, sent back as `cursor`; `null` means this page is the last one"
-        )
-    )
 
 
 #: Запись ответа по строке дела: статус решения, названия целей ссылок, вложения.
 Build = Callable[[Entry, Standing | None, Mapping[str, str], Sequence[FileCard] | None], EntryView]
-
-#: Страница дела от сервиса по `since`, `newest` и размеру, со статусами её решений.
-Fetch = Callable[
-    [datetime | None, bool, int], Awaitable[tuple[Page[Entry], Mapping[int, Standing]]]
-]
 
 
 async def owner_case(
@@ -64,37 +50,62 @@ async def owner_case(
     session: AsyncSession,
     actor: Actor,
     *,
+    kind: str,
+    case_owner: CaseOwner | Discussion,
     owner: OwnerView,
-    total: int,
     build: Build,
-    fetch: Fetch,
-    last: int | None,
-    since: datetime | None,
+    query: str | None,
+    order: str,
+    page: str,
     limit: int | None,
     cursor: str | None,
-    latest_by_default: bool,
 ) -> OwnerCaseView:
     """Страница дела проекта, области или обсуждения.
 
-    `build` строит запись ответа с ключом владельца; `fetch` читает страницу сервисом.
+    `build` строит запись ответа с ключом владельца; `kind` — имя инструмента для отпечатка
+    курсора.
     """
-    if since is not None and since.tzinfo is None:
-        since = since.replace(tzinfo=UTC)
-    newest = (
-        last is not None
-        or case_service.cursor_is_newest(cursor)
-        or (latest_by_default and since is None and cursor is None)
+    request = case_window.window(
+        kind=kind,
+        owner=owner.address,
+        order=order,
+        start=page,
+        cursor=cursor,
+        size=await tools.page_limit(session, limit),
+        query=query,
     )
-    size = resolve_limit(last) if last is not None else await tools.page_limit(session, limit)
-    listed, standing = await fetch(since, newest, size)
-    header = OwnerCaseView(owner=owner, total=total, items=[], next_cursor=None)
-    attached = await files_service.entry_attachments(session, listed.items)
-    titles = await case_service.entry_ref_titles(session, listed.items, actor=actor)
-    shown: PageView[CaseEntryView] = case_page(
-        listed.items,
-        lambda item: build(item, standing.get(item.no), titles, attached.get(item.id)),
-        service_cursor=listed.next_cursor,
+    found = await case_window.owner_window(
+        session, case_owner, actor=actor, request=request, query=query
+    )
+    header = OwnerCaseView(
+        owner=owner,
+        total=0,
+        shown=0,
+        before=0,
+        after=0,
+        items=[],
+        next_cursor=None,
+        prev_cursor=None,
+    )
+    attached = await files_service.entry_attachments(session, found.items)
+    titles = await case_service.entry_ref_titles(session, found.items, actor=actor)
+    shown = fit_case(
+        found.items,
+        lambda item: build(item, found.standings.get(item.no), titles, attached.get(item.id)),
         reserve=header_reserve(header),
-        newest=newest,
+        trim_head=request.trim_head,
     )
-    return header.model_copy(update={"items": shown.items, "next_cursor": shown.next_cursor})
+    place = await case_window.position(
+        session, found.conditions, request, [item.no for item in shown]
+    )
+    return header.model_copy(
+        update={
+            "items": shown,
+            "total": place.total,
+            "shown": place.shown,
+            "before": place.before,
+            "after": place.after,
+            "next_cursor": place.next_cursor,
+            "prev_cursor": place.prev_cursor,
+        }
+    )

@@ -87,12 +87,7 @@ from app.db.models.participant import Participant
 from app.db.models.project import Project
 from app.db.models.task import Task
 from app.db.pagination import (
-    MIN_PAGE_SIZE,
-    InvalidCursorError,
-    InvalidPageSizeError,
     Page,
-    decode_sort_cursor,
-    resolve_limit,
 )
 from app.db.project_scope import require_open
 from app.db.repositories import (
@@ -113,7 +108,6 @@ from app.domain.case import (
     CLOSING_SUMMARY_PART,
     CLOSING_WITHOUT_ANSWER,
     DRAFT_FIELD,
-    HEADING_PAGE_LIMIT,
     INCOMPLETE_OUTCOMES,
     REPLACEABLE_ENTRY_TYPES,
     SUPERSEDES_FIELD,
@@ -247,15 +241,10 @@ async def list_entries(
     nos: Sequence[int] | None = None,
     types: Sequence[EntryType] | None = None,
     after_no: int | None = None,
-    since: datetime | None = None,
-    newest: bool = False,
     limit: int | None = None,
     cursor: str | None = None,
 ) -> TaskCasePage:
     """Записи задачи страницами в порядке `no`, с телами и нагрузкой.
-
-    `since` — записи, поданные не раньше момента; `newest` — страницы с конца дела, внутри
-    страницы по возрастанию `no` (`get_task_case`).
 
     Фильтры сужают выборку вместе: `types` без `after_no` даёт все сводки дела,
     `after_no` без `types` — всё, что случилось после названной записи. У черновиков
@@ -267,43 +256,12 @@ async def list_entries(
         nos=nos,
         types=types,
         after_no=after_no,
-        since=since,
-        newest=newest,
         limit=limit,
         cursor=cursor,
     )
     lifts = await draft_lifts(session, task, page.items)
     await closed_refs.mask_entries(session, page.items, actor.project_access)
     return TaskCasePage(items=page.items, next_cursor=page.next_cursor, lifts=lifts)
-
-
-async def count_entries(session: AsyncSession, task: Task) -> int:
-    """Число записей дела задачи, всех типов: число для `get_task_case`."""
-    return await EntryRepository(session).count_for_task(task.id)
-
-
-async def count_owner_entries(session: AsyncSession, owner: CaseOwner) -> int:
-    """Число записей дела проекта или области, всех типов: число для `get_project_case`."""
-    repository = EntryRepository(session)
-    if isinstance(owner, Area):
-        return await repository.count_for_area(owner.id)
-    return await repository.count_for_project(owner.id)
-
-
-async def count_discussion_entries(session: AsyncSession, discussion: Discussion) -> int:
-    """Число записей дела обсуждения, всех типов."""
-    return await EntryRepository(session).count_for_discussion(discussion.id)
-
-
-def cursor_is_newest(cursor: str | None) -> bool:
-    """Курсор страницы с конца дела: он несёт два ключа, прямой — один."""
-    if cursor is None:
-        return False
-    try:
-        decode_sort_cursor(cursor, arity=2)
-    except InvalidCursorError:
-        return False
-    return True
 
 
 async def read_entry(session: AsyncSession, task: Task, no: int, *, actor: Actor) -> Entry:
@@ -362,53 +320,6 @@ class HeadingRow:
     target: EntryTarget | None
 
 
-@dataclass(frozen=True, slots=True)
-class HeadingPage(Page[HeadingRow]):
-    """Страница описи дела задачи; `total` — число записей по отбору на момент чтения."""
-
-
-async def list_headings(
-    session: AsyncSession,
-    task: Task,
-    *,
-    actor: Actor,
-    types: Sequence[EntryType] | None = None,
-    after_no: int | None = None,
-    only_open: bool = False,
-    limit: int | None = None,
-    cursor: str | None = None,
-) -> HeadingPage:
-    """Опись дела задачи страницами без тел: строка, цель записи и число всех по отбору.
-
-    Размер страницы — не больше `HEADING_PAGE_LIMIT`; больший отказывается так же, как
-    выход за границы общей пагинации. Название цели-задачи и цели-обсуждения берётся
-    одним запросом на страницу, после того как ключи закрытых проектов замаскированы:
-    у закрытого адресата названия нет.
-    """
-    size = _heading_page_size(limit)
-    page = await EntryRepository(session).heading_page(
-        task.id,
-        types=types,
-        after_no=after_no,
-        only_open=only_open,
-        limit=size,
-        cursor=cursor,
-    )
-    rows = await _heading_rows(session, page.items, actor=actor)
-    return HeadingPage(items=rows, next_cursor=page.next_cursor, total=page.total)
-
-
-def _heading_page_size(limit: int | None) -> int:
-    """Размер страницы описи: не больше `HEADING_PAGE_LIMIT`, больший отказывается так же,
-    как выход за границы общей пагинации."""
-    size = resolve_limit(limit)
-    if size > HEADING_PAGE_LIMIT:
-        raise InvalidPageSizeError(
-            details={"limit": size, "min": MIN_PAGE_SIZE, "max": HEADING_PAGE_LIMIT}
-        )
-    return size
-
-
 async def heading_rows(
     session: AsyncSession, items: Sequence[EntryHeading], *, actor: Actor
 ) -> list[HeadingRow]:
@@ -433,71 +344,6 @@ async def _heading_rows(
         )
         for item, target in zip(headings, targets, strict=True)
     ]
-
-
-@dataclass(frozen=True, slots=True)
-class CaseHeadingPage(HeadingPage):
-    """Страница описи дела проекта или области; `standings` — по номеру записи, только у
-    решений и заметок, как у `CasePage`."""
-
-    standings: Mapping[int, decisions_service.Standing] = field(default_factory=dict)
-
-
-async def list_project_headings(
-    session: AsyncSession,
-    owner: CaseOwner,
-    *,
-    actor: Actor,
-    types: Sequence[EntryType] | None = None,
-    text: str | None = None,
-    in_force: bool | None = None,
-    after_no: int | None = None,
-    limit: int | None = None,
-    cursor: str | None = None,
-) -> CaseHeadingPage:
-    """Опись дела проекта или области страницами без тел: строка, статус решения и заметки
-    и число всех по отбору. Отбор `in_force` — тот же, что у `list_project_entries`:
-    `True` — действующие решения и заметки, `False` — не действующие, `None` — без
-    условия. Размер страницы — не больше `HEADING_PAGE_LIMIT`.
-    """
-    size = _heading_page_size(limit)
-    standings = None
-    exclude_nos: frozenset[int] = frozenset()
-    nos: Sequence[int] | None = None
-    if in_force is not None:
-        standings = await decisions_service.case_standings(session, owner)
-        if in_force:
-            types = sorted(
-                REPLACEABLE_ENTRY_TYPES
-                if types is None
-                else REPLACEABLE_ENTRY_TYPES.intersection(types)
-            )
-            exclude_nos = standings.not_in_force
-        else:
-            nos = sorted(standings.not_in_force)
-    owned = Entry.area_id == owner.id if isinstance(owner, Area) else Entry.project_id == owner.id
-    page = await EntryRepository(session).owned_heading_page(
-        owned,
-        nos=nos,
-        types=types,
-        text=text,
-        exclude_nos=exclude_nos,
-        after_no=after_no,
-        limit=size,
-        cursor=cursor,
-    )
-    replaceable = [item for item in page.items if item.type in REPLACEABLE_ENTRY_TYPES]
-    if standings is None and replaceable:
-        standings = await decisions_service.case_standings(session, owner)
-    rows = await _heading_rows(session, page.items, actor=actor)
-    return CaseHeadingPage(
-        items=rows,
-        next_cursor=page.next_cursor,
-        total=page.total,
-        standings={}
-        if standings is None
-        else {item.no: standings.of_number(item.no) for item in replaceable},
-    )
 
 
 async def ref_titles(session: AsyncSession, refs: Iterable[str], *, actor: Actor) -> dict[str, str]:
@@ -1240,8 +1086,6 @@ async def list_project_entries(
     text: str | None = None,
     in_force: bool | None = None,
     after_no: int | None = None,
-    since: datetime | None = None,
-    newest: bool = False,
     limit: int | None = None,
     cursor: str | None = None,
 ) -> CasePage:
@@ -1283,8 +1127,6 @@ async def list_project_entries(
         text=text,
         exclude_nos=exclude_nos,
         after_no=after_no,
-        since=since,
-        newest=newest,
         limit=limit,
         cursor=cursor,
     )
@@ -1706,8 +1548,6 @@ async def list_discussion_entries(
     text: str | None = None,
     in_force: bool | None = None,
     after_no: int | None = None,
-    since: datetime | None = None,
-    newest: bool = False,
     limit: int | None = None,
     cursor: str | None = None,
 ) -> Page[Entry]:
@@ -1723,8 +1563,6 @@ async def list_discussion_entries(
         attribute=attribute,
         text=text,
         after_no=after_no,
-        since=since,
-        newest=newest,
         limit=limit,
         cursor=cursor,
     )

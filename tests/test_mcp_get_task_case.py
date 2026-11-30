@@ -1,8 +1,8 @@
-"""`get_task_case`: дело задачи подряд страницами (TRK-848, решение TRK~48#5).
+"""`get_task_case`: дело задачи подряд страницами (TRK-848, TRK-877, решение TRK~48#5).
 
 Данные идут сервисами, мимо проверки пределов MCP: прежние записи в базе бывают до 65 536
 знаков. Проверяется то, что обещает описание инструмента: каждая запись ровно один раз,
-порядок от старых к новым (и с конца при `last`), тело равно хранимому знак в знак, обрезка
+порядок от старых к новым (и с конца при `page: "last"`), тело равно хранимому знак в знак, обрезка
 объявлена и дочитывается `read_entries`, страница не длиннее предела ответа.
 """
 
@@ -116,7 +116,7 @@ async def test_the_case_comes_oldest_first_each_entry_once(
         assert checked == 3
 
 
-async def test_last_walks_from_the_end_in_reading_order(
+async def test_last_page_walks_from_the_end_in_reading_order(
     db_session: AsyncSession,
     main_actor: Actor,
     project: Project,
@@ -125,37 +125,31 @@ async def test_last_walks_from_the_end_in_reading_order(
 ) -> None:
     key = await filled(db_session, main_actor, project)
     async with mcp_session(main_secret) as session:
-        first = await call(session, "get_task_case", key=key, last=10)
+        first = await call(session, "get_task_case", key=key, page="last", limit=10)
         numbers = [item["no"] for item in first["items"]]
         # Страница по бюджету знаков: записей может быть меньше десяти, но это самые новые.
         assert numbers == list(range(numbers[0], first["total"] + 1)) and len(numbers) <= 10
         assert first["summary"] is None
-        pages = await walk(session, key, last=100)
+        pages = [await call(session, "get_task_case", key=key, page="last", limit=100)]
+        while pages[-1]["prev_cursor"] is not None:
+            pages.append(
+                await call(
+                    session, "get_task_case", key=key, limit=100, cursor=pages[-1]["prev_cursor"]
+                )
+            )
         assert len(pages) > 3
         for page in pages:
             nos = [item["no"] for item in page["items"]]
             assert nos == sorted(nos)
+            assert answer_length(page) <= RESPONSE_LIMIT
         # Страницы идут к старым: каждая целиком ниже предыдущей, вместе — всё дело.
         for newer, older in pairwise(pages):
-            assert older["items"][-1]["no"] < newer["items"][0]["no"]
             assert older["items"][-1]["no"] + 1 == newer["items"][0]["no"]
         everything = sorted(item["no"] for page in pages for item in page["items"])
         assert everything == list(range(1, pages[0]["total"] + 1))
-        # Курсор с конца без `last` продолжает с конца, а прямой курсор с `last` отказ.
-        again = await call(session, "get_task_case", key=key, cursor=pages[0]["next_cursor"])
-        assert again["items"][-1]["no"] == pages[1]["items"][-1]["no"]
-        refused = await session.call_tool(
-            "get_task_case",
-            {
-                "key": key,
-                "last": 5,
-                "cursor": (await call(session, "get_task_case", key=key, limit=5))["next_cursor"],
-            },
-        )
-        assert refused.is_error
 
 
-async def test_since_keeps_entries_from_the_date(
+async def test_an_at_condition_keeps_entries_from_the_date(
     db_session: AsyncSession,
     main_actor: Actor,
     project: Project,
@@ -165,8 +159,8 @@ async def test_since_keeps_entries_from_the_date(
     key = await filled(db_session, main_actor, project)
     async with mcp_session(main_secret) as session:
         future = (datetime.now(UTC) + timedelta(days=1)).isoformat()
-        none = await call(session, "get_task_case", key=key, since=future)
-        assert none["items"] == [] and none["next_cursor"] is None
+        none = await call(session, "get_task_case", key=key, query=f'at: >= "{future}"')
+        assert none["items"] == [] and none["next_cursor"] is None and none["total"] == 0
         past = (datetime.now(UTC) - timedelta(days=1)).isoformat()
-        pages = await walk(session, key, since=past, last=100)
+        pages = await walk(session, key, query=f'at: >= "{past}"', limit=100)
         assert sum(len(page["items"]) for page in pages) == pages[0]["total"]

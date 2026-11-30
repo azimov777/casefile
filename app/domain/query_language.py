@@ -173,11 +173,15 @@ class Token:
     position: int
 
 
-def parse_query(text: str) -> SearchFilter:
+def parse_query(text: str, *, field_names: Sequence[str] | None = None) -> SearchFilter:
     """Строка запроса → внутреннее представление фильтра.
 
     Пустая строка — законный фильтр без условий, а не ошибка: это «все задачи», и
     отдельный способ сказать то же самое заводить незачем.
+
+    `field_names` — имена полей того, что отбирается, для `details.allowed` и подсказок:
+    без них это поля задачи. Язык один, меняется только список полей (отбор записей дела,
+    TRK-877).
     """
     if len(text) > MAX_QUERY_LENGTH:
         raise InvalidSearchQueryError(
@@ -190,7 +194,7 @@ def parse_query(text: str) -> SearchFilter:
         )
     if not text.strip():
         return SearchFilter()
-    root = _Parser(text).parse()
+    root = _Parser(text, field_names=field_names).parse()
     return SearchFilter(root=root if isinstance(root, Group) else Group(Junction.AND, (root,)))
 
 
@@ -289,7 +293,10 @@ class _Parser:
     сигнатуры длиннее самих правил.
     """
 
-    def __init__(self, text: str, *, offset: int = 0) -> None:
+    def __init__(
+        self, text: str, *, offset: int = 0, field_names: Sequence[str] | None = None
+    ) -> None:
+        self._field_names = list(field_names) if field_names is not None else searchable_names()
         self._text = text
         self._offset = offset
         self._tokens = _tokenize(text, offset=offset)
@@ -363,7 +370,7 @@ class _Parser:
     def _parse_condition(self) -> Condition:
         token = self._peek()
         if token.type not in {TokenType.WORD, TokenType.STRING}:
-            raise self._error(token, "expected_field_name", allowed=searchable_names())
+            raise self._error(token, "expected_field_name", allowed=self._field_names)
         if token.type is TokenType.WORD and token.text.lower() in KEYWORDS:
             raise self._error(
                 token,
@@ -436,7 +443,7 @@ class _Parser:
         ahead = self._peek()
         if field.type is not TokenType.WORD or ahead.type not in {TokenType.WORD, TokenType.END}:
             return {}
-        if field.text.lower() in {name.lower() for name in searchable_names()}:
+        if field.text.lower() in {name.lower() for name in self._field_names}:
             # Имя поля с пропущенным двоеточием (`status open`) — опечатка, а не поиск
             # слов: вместо неё подсказка про `text` увела бы в сторону.
             return {}

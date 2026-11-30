@@ -1,13 +1,24 @@
 """Инструмент `list_project_entries`: опись дела проекта или области страницами, без тел."""
 
 from app.domain.case import HEADING_PAGE_LIMIT
-from app.mcp.arguments import CaseOwnerKeyArg, CursorArg, LimitArg
-from app.mcp.tools.case.arguments import AfterNoArg, EntryTextArg, EntryTypesArg, InForceArg
+from app.mcp.arguments import CaseOwnerKeyArg
+from app.mcp.tools.case.arguments import (
+    AfterNoArg,
+    EntryQueryArg,
+    EntryTextArg,
+    EntryTypesArg,
+    HeadingsLimitArg,
+    InForceArg,
+    OrderArg,
+    PageArg,
+    WindowCursorArg,
+)
 from app.mcp.tools.case.views import OwnedEntryRowView, owned_entry_row
 from app.mcp.toolset import READ_ONLY, Toolset
-from app.mcp.views import CountedPageView
+from app.mcp.views import WindowView, position_fields
 from app.services import areas as areas_service
 from app.services import case as case_service
+from app.services import case_window
 
 
 def register(tools: Toolset) -> None:
@@ -21,9 +32,12 @@ def register(tools: Toolset) -> None:
         in_force: InForceArg = None,
         text: EntryTextArg = None,
         after_no: AfterNoArg = None,
-        limit: LimitArg = None,
-        cursor: CursorArg = None,
-    ) -> CountedPageView[OwnedEntryRowView]:
+        query: EntryQueryArg = None,
+        order: OrderArg = "asc",
+        page: PageArg = "first",
+        limit: HeadingsLimitArg = None,
+        cursor: WindowCursorArg = None,
+    ) -> WindowView[OwnedEntryRowView]:
         """Lists the titles of a project's or area's case, bodies left out, in order of `no`
         and by pages: the decisions and findings in force, the rest of the case, or both.
 
@@ -42,25 +56,41 @@ def register(tools: Toolset) -> None:
             size = await tools.page_limit(session, limit)
             if not limit:
                 size = min(size, HEADING_PAGE_LIMIT)
-            listed = await case_service.list_project_headings(
-                session,
-                owner,
-                actor=actor,
+            request = case_window.window(
+                kind="list_project_entries",
+                owner=key,
+                order=order,
+                start=page,
+                cursor=cursor,
+                size=size,
+                max_size=HEADING_PAGE_LIMIT,
+                query=query,
                 types=types,
                 text=text,
                 in_force=in_force,
                 after_no=after_no,
-                limit=size,
-                cursor=cursor,
+            )
+            found = await case_window.heading_window(
+                session,
+                owner,
+                actor=actor,
+                request=request,
+                query=query,
+                types=types,
+                text=text,
+                in_force=in_force,
+                after_no=after_no,
             )
             name = case_service.owner_name(owner)
-            return CountedPageView(
+            place = await case_window.position(
+                session, found.conditions, request, [row.heading.no for row in found.items]
+            )
+            return WindowView[OwnedEntryRowView](
                 items=[
                     owned_entry_row(
-                        name, row.heading, row.target, listed.standings.get(row.heading.no)
+                        name, row.heading, row.target, found.standings.get(row.heading.no)
                     )
-                    for row in listed.items
+                    for row in found.items
                 ],
-                next_cursor=listed.next_cursor,
-                total=listed.total or 0,
+                **position_fields(place),
             )

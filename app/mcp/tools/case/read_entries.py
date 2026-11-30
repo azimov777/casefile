@@ -1,12 +1,24 @@
 """Инструмент `read_entries`: тела записей одного дела по номерам, типам и «после»."""
 
-from app.mcp.arguments import CursorArg, LimitArg, TaskKeyArg
-from app.mcp.tools.case.arguments import AfterNoArg, BodyFromArg, EntryNosArg, EntryTypesArg
-from app.mcp.tools.case.entry_pages import EntryPageView, entries_page
+from app.mcp.arguments import TaskKeyArg
+from app.mcp.tools.case.arguments import (
+    AfterNoArg,
+    BodiesLimitArg,
+    BodyFromArg,
+    EntryNosArg,
+    EntryQueryArg,
+    EntryTypesArg,
+    OrderArg,
+    PageArg,
+    WindowCursorArg,
+)
+from app.mcp.tools.case.case_pages import WINDOW_RESERVE
+from app.mcp.tools.case.entry_pages import EntryPageView, fit_entries
 from app.mcp.tools.case.views import entry
 from app.mcp.toolset import READ_ONLY, Toolset
-from app.mcp.views import PageView
+from app.mcp.views import WindowView, position_fields
 from app.services import case as case_service
+from app.services import case_window
 from app.services import files as files_service
 from app.services import tasks as tasks_service
 
@@ -21,10 +33,13 @@ def register(tools: Toolset) -> None:
         nos: EntryNosArg = None,
         types: EntryTypesArg = None,
         after_no: AfterNoArg = None,
+        query: EntryQueryArg = None,
+        order: OrderArg = "asc",
+        page: PageArg = "first",
         body_from: BodyFromArg = 0,
-        limit: LimitArg = None,
-        cursor: CursorArg = None,
-    ) -> PageView[EntryPageView]:
+        limit: BodiesLimitArg = None,
+        cursor: WindowCursorArg = None,
+    ) -> WindowView[EntryPageView]:
         """Returns entry bodies of one task's case, with payload, in number order.
 
         Filters combine with `and`: `types=["summary"]` gives every summary, `after_no`
@@ -51,33 +66,49 @@ def register(tools: Toolset) -> None:
         """
         async with runtime.call() as (session, actor):
             task = await tasks_service.get_task(session, key)
-            listed = await case_service.list_entries(
-                session,
-                task,
-                actor=actor,
+            request = case_window.window(
+                kind="read_entries",
+                owner=task.key,
+                order=order,
+                start=page,
+                cursor=cursor,
+                size=await tools.page_limit(session, limit),
+                query=query,
                 nos=nos,
                 types=types,
                 after_no=after_no,
-                limit=await tools.page_limit(session, limit),
-                cursor=cursor,
             )
-            attached = await files_service.entry_attachments(session, listed.items)
+            found = await case_window.task_window(
+                session,
+                task,
+                actor=actor,
+                request=request,
+                query=query,
+                nos=nos,
+                types=types,
+                after_no=after_no,
+            )
+            attached = await files_service.entry_attachments(session, found.items)
             titles = await case_service.entry_ref_titles(
                 session,
-                listed.items,
+                found.items,
                 actor=actor,
-                lifts=[ref for refs in listed.lifts.values() for ref in refs],
+                lifts=[ref for refs in found.lifts.values() for ref in refs],
             )
-            return entries_page(
-                listed.items,
+            shown, _ = fit_entries(
+                found.items,
                 lambda item: entry(
                     item,
                     task_key=task.key,
-                    lifted_by=listed.lifts.get(item.no),
+                    lifted_by=found.lifts.get(item.no),
                     titles=titles,
                     files=attached.get(item.id),
                 ),
-                service_cursor=listed.next_cursor,
-                cursor_key=lambda view: view.no,
                 body_from=body_from,
+                reserve=WINDOW_RESERVE,
+                newest=request.trim_head,
             )
+            place = await case_window.position(
+                session, found.conditions, request, [view.no for view in shown]
+            )
+            return WindowView[EntryPageView](items=shown, **position_fields(place))
