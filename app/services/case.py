@@ -72,7 +72,7 @@
 
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
@@ -86,7 +86,7 @@ from app.db.models.entry import Entry
 from app.db.models.participant import Participant
 from app.db.models.project import Project
 from app.db.models.task import Task
-from app.db.pagination import Page
+from app.db.pagination import MIN_PAGE_SIZE, InvalidPageSizeError, Page, resolve_limit
 from app.db.project_scope import require_open
 from app.db.repositories import (
     AreaRepository,
@@ -105,6 +105,7 @@ from app.domain.case import (
     CLOSING_SUMMARY_PART,
     CLOSING_WITHOUT_ANSWER,
     DRAFT_FIELD,
+    HEADING_PAGE_LIMIT,
     INCOMPLETE_OUTCOMES,
     REPLACEABLE_ENTRY_TYPES,
     SUPERSEDES_FIELD,
@@ -115,9 +116,11 @@ from app.domain.case import (
     EntryDraft,
     EntryHeading,
     EntryRef,
+    EntryTarget,
     EntryType,
     ProjectEntryRef,
     QuestionOrder,
+    TargetKind,
     TaskRef,
     TrackerRef,
     VerdictOutcome,
@@ -127,6 +130,7 @@ from app.domain.case import (
     build_project_entry,
     continuation_key,
     draft_address,
+    entry_target,
     format_entry_ref,
     is_blocking_question,
     mark_outdated_verdicts,
@@ -134,7 +138,7 @@ from app.domain.case import (
     superseded_numbers,
     warning_title,
 )
-from app.domain.discussions import CONCLUSION_PARTS
+from app.domain.discussions import CONCLUSION_PARTS, parse_discussion_address
 from app.domain.errors import (
     AcceptanceByCloserError,
     ActorNotAddressableError,
@@ -298,6 +302,89 @@ async def case_index(session: AsyncSession, task: Task, *, actor: Actor) -> list
     """
     headings = mark_outdated_verdicts(await EntryRepository(session).headings(task.id))
     return await closed_refs.mask_headings(session, headings, actor.project_access)
+
+
+@dataclass(frozen=True, slots=True)
+class HeadingRow:
+    """Строка страницы описи: заголовок записи и то, на что она ссылается."""
+
+    heading: EntryHeading
+    target: EntryTarget | None
+
+
+@dataclass(frozen=True, slots=True)
+class HeadingPage(Page[HeadingRow]):
+    """Страница описи дела задачи; `total` — число записей по отбору на момент чтения."""
+
+
+async def list_headings(
+    session: AsyncSession,
+    task: Task,
+    *,
+    actor: Actor,
+    types: Sequence[EntryType] | None = None,
+    after_no: int | None = None,
+    only_open: bool = False,
+    limit: int | None = None,
+    cursor: str | None = None,
+) -> HeadingPage:
+    """Опись дела задачи страницами без тел: строка, цель записи и число всех по отбору.
+
+    Размер страницы — не больше `HEADING_PAGE_LIMIT`; больший отказывается так же, как
+    выход за границы общей пагинации. Название цели-задачи и цели-обсуждения берётся
+    одним запросом на страницу, после того как ключи закрытых проектов замаскированы:
+    у закрытого адресата названия нет.
+    """
+    size = resolve_limit(limit)
+    if size > HEADING_PAGE_LIMIT:
+        raise InvalidPageSizeError(
+            details={"limit": size, "min": MIN_PAGE_SIZE, "max": HEADING_PAGE_LIMIT}
+        )
+    page = await EntryRepository(session).heading_page(
+        task.id,
+        types=types,
+        after_no=after_no,
+        only_open=only_open,
+        limit=size,
+        cursor=cursor,
+    )
+    headings = await closed_refs.mask_headings(session, page.items, actor.project_access)
+    targets = [entry_target(item.facts) for item in headings]
+    titles = await _target_titles(session, [t for t in targets if t is not None])
+    rows = [
+        HeadingRow(
+            heading=item,
+            target=None
+            if target is None
+            else replace(target, title=titles.get(_title_key(target))),
+        )
+        for item, target in zip(headings, targets, strict=True)
+    ]
+    return HeadingPage(items=rows, next_cursor=page.next_cursor, total=page.total)
+
+
+def _title_key(target: EntryTarget) -> tuple[TargetKind, str | None]:
+    return (target.kind, None if target.key is None else target.key.upper())
+
+
+async def _target_titles(
+    session: AsyncSession, targets: Sequence[EntryTarget]
+) -> dict[tuple[TargetKind, str | None], str]:
+    """Названия задач и обсуждений, на которые ссылаются строки страницы."""
+    titles: dict[tuple[TargetKind, str | None], str] = {}
+    task_keys = {t.key for t in targets if t.kind is TargetKind.TASK and t.key and "[" not in t.key}
+    if task_keys:
+        for key, other in (await TaskRepository(session).get_by_keys(sorted(task_keys))).items():
+            titles[(TargetKind.TASK, key.upper())] = other.title
+    discussions = DiscussionRepository(session)
+    for address in {
+        t.key for t in targets if t.kind is TargetKind.DISCUSSION and t.key and "[" not in t.key
+    }:
+        parsed = parse_discussion_address(address)
+        found = await discussions.get_by_address(parsed.project_key, parsed.number)
+        if found is not None:
+            titles[(TargetKind.DISCUSSION, address.upper())] = found.title
+    return titles
 
 
 async def latest_entry_no(session: AsyncSession, task: Task, *, actor: Actor) -> int:

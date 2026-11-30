@@ -23,7 +23,7 @@ from pydantic import WithJsonSchema
 
 from app.domain.area_links import AreaLinkKind
 from app.domain.authors import AuthorKind
-from app.domain.case import AnswerOutcome, EntryType, RemarkOutcome, VerdictOutcome
+from app.domain.case import AnswerOutcome, EntryType, RemarkOutcome, TargetKind, VerdictOutcome
 from app.domain.decisions import DecisionStatus
 from app.domain.discussions import DiscussionStatus, DiscussionTurn
 from app.domain.links import LinkKind
@@ -50,6 +50,9 @@ EntryTypeSchema = Annotated[
         "Case entry type. Types up to `note` are written by agents and humans; the types "
         "after it are filed by the tracker itself with the change they record",
     ),
+]
+EntryTargetKindSchema = Annotated[
+    TargetKind, described(TargetKind, "What a case entry refers to by its type")
 ]
 VerdictOutcomeSchema = Annotated[
     VerdictOutcome, described(VerdictOutcome, "Outcome of a review check")

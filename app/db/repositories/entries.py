@@ -492,6 +492,49 @@ class EntryRepository:
         """
         return await self._headings(Entry.task_id == task_id)
 
+    async def heading_page(
+        self,
+        task_id: uuid.UUID,
+        *,
+        types: Sequence[EntryType] | None = None,
+        after_no: int | None = None,
+        only_open: bool = False,
+        limit: int,
+        cursor: str | None = None,
+    ) -> Page[EntryHeading]:
+        """Страница описи дела задачи без тел, в порядке `no`, и число всех подобранных.
+
+        `total` — число записей по отбору (`types`, `after_no`, `only_open`) на момент
+        чтения, курсор его не сужает. `only_open` оставляет замечания без резолюции и
+        вопросы без ответа — те же, что считают `open_remarks` и `open_questions`.
+        Курсор — тот же `encode_sort_cursor`, что у страницы с телами.
+        """
+        conditions: list[ColumnElement[bool]] = [Entry.task_id == task_id]
+        if types is not None:
+            conditions.append(Entry.type.in_(list(types)))
+        if after_no is not None:
+            conditions.append(Entry.no > after_no)
+        if only_open:
+            conditions.append(
+                or_(and_(_IS_QUESTION, _no_answer()), and_(_IS_REMARK, _no_resolution()))
+            )
+        total = int(
+            await self._session.scalar(select(func.count()).select_from(Entry).where(*conditions))
+            or 0
+        )
+        if cursor is not None:
+            (cursor_no,), _ = decode_sort_cursor(cursor, arity=1)
+            conditions.append(Entry.no > cursor_no)
+        rows = await self._headings(and_(*conditions), limit=limit + 1)
+        if len(rows) <= limit:
+            return Page(items=rows, next_cursor=None, total=total)
+        shown = rows[:limit]
+        last = await self._session.scalar(
+            select(Entry.id).where(Entry.task_id == task_id, Entry.no == shown[-1].no)
+        )
+        assert last is not None
+        return Page(items=shown, next_cursor=encode_sort_cursor([shown[-1].no], last), total=total)
+
     async def project_headings(self, project_id: uuid.UUID) -> list[EntryHeading]:
         """Опись дела проекта для `get_project`: те же строки, что у задачи, но без решений и
         заметок (решение TRK#48, раздел 3).
@@ -716,7 +759,9 @@ class EntryRepository:
         )
         return (await self._session.scalar(statement)) or 0
 
-    async def _headings(self, owned: ColumnElement[bool]) -> list[EntryHeading]:
+    async def _headings(
+        self, owned: ColumnElement[bool], *, limit: int | None = None
+    ) -> list[EntryHeading]:
         statement = (
             select(
                 Entry.no,
@@ -731,6 +776,8 @@ class EntryRepository:
             .where(owned)
             .order_by(Entry.no)
         )
+        if limit is not None:
+            statement = statement.limit(limit)
         rows: list[Any] = list(await self._session.execute(statement))
         return [
             EntryHeading(
@@ -1710,13 +1757,30 @@ def _unresolved(statement: Select[Any]) -> Select[Any]:
     любым исходом, остальные дополняют (TRK#133). Оттого и форма та же —
     `NOT EXISTS`, а не подсчёт.
     """
+    return statement.where(_no_resolution())
+
+
+def _no_resolution() -> ColumnElement[bool]:
     resolution = aliased(Entry)
-    return statement.where(
-        ~select(1)
+    return ~(
+        select(1)
         .where(
             resolution.task_id == Entry.task_id,
             resolution.type == EntryType.RESOLUTION,
             resolution.payload["remark_no"].as_integer() == Entry.no,
+        )
+        .exists()
+    )
+
+
+def _no_answer() -> ColumnElement[bool]:
+    answer = aliased(Entry)
+    return ~(
+        select(1)
+        .where(
+            answer.task_id == Entry.task_id,
+            answer.type == EntryType.ANSWER,
+            answer.payload["question_no"].as_integer() == Entry.no,
         )
         .exists()
     )
@@ -1747,16 +1811,7 @@ def _unanswered(statement: Select[Any]) -> Select[Any]:
     Ответов может быть несколько; открытым вопрос перестаёт быть после первого
     (TRK#133), поэтому здесь `NOT EXISTS`, а не подсчёт.
     """
-    answer = aliased(Entry)
-    return statement.where(
-        ~select(1)
-        .where(
-            answer.task_id == Entry.task_id,
-            answer.type == EntryType.ANSWER,
-            answer.payload["question_no"].as_integer() == Entry.no,
-        )
-        .exists()
-    )
+    return statement.where(_no_answer())
 
 
 # --- Факты записи для описи ----------------------------------------------------------

@@ -764,6 +764,53 @@ FACTS_BY_ENTRY_TYPE: Mapping[EntryType, type[EntryFacts]] = {
 }
 
 
+#: Наибольший размер страницы описи дела. Таблица TRK-857#15 дала 50 строк по 692 знака;
+#: измерение страницы, где каждое поле строки на пределе (название 255, подпись 64, цель с
+#: ключом и названием 255), даёт ≈ 780 знаков на строку, и при допуске окна 35 000 влезает
+#: 44. Итог держит `tests/test_mcp_list_task_entries.py`, а не таблица.
+HEADING_PAGE_LIMIT = 44
+
+
+class TargetKind(StrEnum):
+    """На что ссылается запись по своему виду: проверка, замечание, вопрос, задача,
+    обсуждение."""
+
+    CHECK = "check"
+    REMARK = "remark"
+    QUESTION = "question"
+    TASK = "task"
+    DISCUSSION = "discussion"
+
+
+@dataclass(frozen=True, slots=True)
+class EntryTarget:
+    """Цель записи описи: вид и адрес — номер в деле этой задачи (`no`) либо ключ задачи
+    и адрес обсуждения (`key`). `title` заполняет сценарий чтения: название другой задачи
+    или обсуждения; у цели-номера названия нет."""
+
+    kind: TargetKind
+    no: int | None = None
+    key: str | None = None
+    title: str | None = None
+
+
+def entry_target(facts: EntryFacts) -> EntryTarget | None:
+    """Цель записи по её фактам: вердикт — проверка, резолюция — замечание, ответ —
+    вопрос, связь — другая задача, привязка — обсуждение. У прочих типов цели нет."""
+    match facts:
+        case VerdictFacts(check_no=int() as no):
+            return EntryTarget(TargetKind.CHECK, no=no)
+        case ResolutionFacts(remark_no=int() as no):
+            return EntryTarget(TargetKind.REMARK, no=no)
+        case AnswerFacts(question_no=int() as no):
+            return EntryTarget(TargetKind.QUESTION, no=no)
+        case LinkFacts(other_key=str() as key):
+            return EntryTarget(TargetKind.TASK, key=key)
+        case AttachmentFacts(discussion=str() as address):
+            return EntryTarget(TargetKind.DISCUSSION, key=address)
+    return None
+
+
 def mark_outdated_verdicts(index: Sequence[EntryHeading]) -> list[EntryHeading]:
     """Помечает вердикты, чью проверку переписали после них.
 
