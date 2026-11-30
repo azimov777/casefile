@@ -242,6 +242,7 @@ Every MCP tool the server offers, grouped by area (`app/mcp/tools/`):
 
 **Projects & participants**
 - `get_project` — returns one project by its key, or an area by its address in the same shape: key, title, description, current attribute values, the decisions and findings in force and the index of the rest of its case
+- `list_attributes` — lists the current attribute values of a project or an area page by page, with the number of all of them
 - `list_projects` — lists the installation's projects the agent may use: key, title and archive time; archived ones only when asked
 - `list_areas` — lists a project's areas page by page: address, title, description, the number of decisions and findings in force and archive time; archived ones only when asked
 - `list_participants` — lists the participant registry: the possible addressees of a question

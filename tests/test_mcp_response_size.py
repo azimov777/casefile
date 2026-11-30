@@ -357,6 +357,7 @@ def simple(name: str, **arguments: Any) -> None:
 
 # Чтение: наибольшие допустимые аргументы.
 simple("get_project", key="TRK", include_archived_areas=True)
+simple("list_attributes", key="TRK", limit=200)
 simple("list_projects", include_archived=True, limit=200)
 simple("list_participants", limit=200)
 simple("search_tasks", project=["TRK"], fields=[], limit=200)
