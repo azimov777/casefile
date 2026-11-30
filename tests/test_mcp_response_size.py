@@ -57,6 +57,7 @@ from app.domain.write_limits import (
     TextLimit,
 )
 from app.mcp.response_size import RESPONSE_LIMIT, response_length
+from app.mcp.skills import SKILLS_DIR
 from app.mcp.tools.discussions.list_discussions import MAX_DISCUSSIONS_PAGE
 from app.mcp.tools.files.list_files import MAX_FILES_PAGE
 from app.mcp.tools.links.list_see_also import MAX_SEE_ALSO_PAGE
@@ -389,8 +390,22 @@ simple("list_task_links", key="TRK-1", limit=97)
 simple("list_areas", key="TRK", include_archived=True, limit=MAX_AREAS_PAGE)
 simple("list_see_also", key=f"TRK/{area_key(0)}", limit=MAX_SEE_ALSO_PAGE)
 simple("list_task_decisions", key="TRK-1")
+simple("list_skills")
 simple("list_task_entries", key="TRK-1", limit=HEADING_PAGE_LIMIT)
 simple("list_project_entries", key="TRK", limit=HEADING_PAGE_LIMIT)
+
+
+def _skill_case(skill: str) -> None:
+    """Скил каталога: каждый целиком в пределе по кускам; случай на имя папки `skills/`."""
+
+    async def run(world: World) -> CallToolResult:
+        return await raw(world, "get_skill", name=skill)
+
+    CASES[f"get_skill:{skill}"] = Case("get_skill", False, run)
+
+
+for _skill in sorted(path.parent.name for path in SKILLS_DIR.glob("*/SKILL.md")):
+    _skill_case(_skill)
 
 
 @case("get_task")

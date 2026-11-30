@@ -128,6 +128,7 @@ export const errors = {
   search_field_unknown: 'Такого поля отбора нет.',
   search_operator_not_supported: 'Оператор к этому полю неприменим.',
   search_value_invalid: 'Значение условия отбора недопустимо.',
+  skill_not_found: 'Скила с таким именем нет.',
   summary_required: 'Выход из «in_progress» требует сводки.',
   task_already_in_project: 'Задача уже в этом проекте.',
   task_blocked: 'У задачи есть незакрытый блокер.',

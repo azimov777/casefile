@@ -65,6 +65,7 @@
 | `not_found` | Object not found | Запрошенного объекта не существует. |
 | `participant_not_found` | Participant not found | Участника с таким именем или идентификатором нет. |
 | `project_not_found` | Project not found | Проекта с таким ключом нет. |
+| `skill_not_found` | Skill not found | Скила с таким именем в каталоге `skills/` нет; в подробностях — имена каталога. |
 | `task_not_found` | Task not found | Задачи с таким ключом нет. |
 | `token_not_found` | Token not found | Токена с таким идентификатором нет. |
 

@@ -1322,3 +1322,13 @@ class InstallationSettingInvalidError(ValidationError):
 
     code = "installation_setting_invalid"
     message = "Installation setting value is invalid"
+
+
+# --- Скилы ----------------------------------------------------------------------
+
+
+class SkillNotFoundError(NotFoundError):
+    """Скила с таким именем в каталоге `skills/` нет; в подробностях — имена каталога."""
+
+    code = "skill_not_found"
+    message = "Skill not found"
