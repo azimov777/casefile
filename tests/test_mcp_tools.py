@@ -49,6 +49,7 @@ from app.domain.search import (
     selectable_names,
 )
 from app.domain.tasks import MAX_TASK_KEY_LENGTH, PARENT_GOAL_LIMIT, feature_names
+from app.domain.write_limits import TASK_GOAL
 from app.mcp.tools.links.list_task_links import MAX_LINKS_PAGE
 from app.mcp.tools.tasks.search_tasks import DEFAULT_SEARCH_FIELDS, FieldsArg, QueryArg
 from app.mcp.tools.tasks.views import FeaturesView
@@ -922,8 +923,8 @@ async def test_search_tasks_clips_a_long_text_and_says_so(
         whole = await call(session, "get_task", key=task.key)
 
     item = found["items"][0]
-    assert len(item["goal"]) == 2000
-    assert item["goal_truncated"] is True
+    assert len(item["goal"]) == TASK_GOAL.hard
+    assert "goal_truncated" not in item
     assert item["goal_length"] == 5000
     assert whole["task"]["goal"] == long_goal
 

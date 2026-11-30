@@ -203,14 +203,10 @@ class TaskSearchRepository:
             )
             for row in page
         ]
+        row_cursors = [encode_sort_cursor(list(row[1 : 1 + len(keys)]), row[0].id) for row in page]
         if len(rows) <= size:
-            return Page(items=items, next_cursor=None, total=total)
-        last = page[-1]
-        return Page(
-            items=items,
-            next_cursor=encode_sort_cursor(list(last[1 : 1 + len(keys)]), last[0].id),
-            total=total,
-        )
+            return Page(items=items, next_cursor=None, total=total, row_cursors=row_cursors)
+        return Page(items=items, next_cursor=row_cursors[-1], total=total, row_cursors=row_cursors)
 
     async def _count(self, condition: ColumnElement[bool]) -> int:
         """Сколько задач нашлось по отбору — без страницы, порядка и признаков.
