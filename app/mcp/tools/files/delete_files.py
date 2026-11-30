@@ -4,6 +4,7 @@ from typing import Annotated
 
 from pydantic import Field
 
+from app.domain import write_limits as limits
 from app.mcp.tools.files.list_files import ProjectFilterArg, QueryArg, TypeFilterArg
 from app.mcp.toolset import DESTRUCTIVE, Toolset
 from app.mcp.views import AttachedFileView, attached_file
@@ -41,6 +42,10 @@ def register(tools: Toolset) -> None:
         with `list_files` first: the call deletes only when `expected_count` equals them.
         """
         async with runtime.call() as (session, actor):
+            check = limits.WriteLimits()
+            check.text("query", query, limits.FILE_FILTER)
+            check.text("mime_type", mime_type, limits.FILE_FILTER)
+            check.finish(key="files")
             cards = await files_service.delete_matching(
                 session,
                 actor=actor,

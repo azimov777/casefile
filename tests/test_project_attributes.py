@@ -557,7 +557,8 @@ async def test_mcp_refusals_name_their_codes(
         blank = await refuse(session, "remove_attribute", key="TRK", name="branch", reason=" ")
 
     assert "attribute_reason_required" in no_reason
-    assert "attribute_value_too_long" in too_long
+    # Путь MCP отказывает раньше домена: выше H = 1 000 — `too_long` (TRK-874).
+    assert '"reason": "too_long"' in too_long
     assert "attribute_not_found" in missing
     assert "attribute_reason_required" in blank
 

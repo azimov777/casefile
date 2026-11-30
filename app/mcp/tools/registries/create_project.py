@@ -13,9 +13,10 @@ from pydantic import Field
 
 from app.db.models.area import Area
 from app.db.models.project import Project
-from app.domain.areas import is_area_address
-from app.domain.projects import MAX_PROJECT_DESCRIPTION_LENGTH
-from app.mcp.arguments import IdempotencyKeyArg
+from app.domain import write_limits as limits
+from app.domain.areas import MAX_AREA_KEY_LENGTH, is_area_address
+from app.domain.projects import MAX_PROJECT_KEY_LENGTH
+from app.mcp.arguments import IdempotencyKeyArg, text_field
 from app.mcp.idempotency import Once
 from app.mcp.tools.registries.views import ProjectKeyView, project_key
 from app.mcp.toolset import FILING, Toolset
@@ -26,30 +27,30 @@ NewProjectKeyArg = Annotated[
     str,
     Field(
         description=(
-            "Key of the new project: a Latin letter followed by 1–15 Latin letters or digits "
-            "(`invalid_project_key` otherwise). It is stored upper-case, never changes and "
-            "prefixes the key of every task of the project. A key already taken, in any "
-            "case, is refused with `project_key_taken`.\n"
-            "An address `PROJECT/key` creates an area of that project; its key is "
-            "lower-case Latin letters, digits and inner hyphens (`invalid_area_key` "
-            "otherwise), and a key taken there is refused with `area_key_taken`"
+            f"Key of the new project: up to {MAX_PROJECT_KEY_LENGTH} characters, a Latin "
+            "letter followed by Latin letters or digits (`invalid_project_key` otherwise). "
+            "It is stored upper-case, never changes and prefixes the key of every task of "
+            "the project. A key already taken, in any case, is refused with "
+            "`project_key_taken`.\n"
+            "An address `PROJECT/key` creates an area of that project; its key is up to "
+            f"{MAX_AREA_KEY_LENGTH} characters, lower-case Latin letters, digits and inner "
+            "hyphens (`invalid_area_key` otherwise), and a key taken there is refused with "
+            "`area_key_taken`"
         ),
         examples=["TRK"],
+        json_schema_extra={"maxLength": MAX_PROJECT_KEY_LENGTH + 1 + MAX_AREA_KEY_LENGTH},
     ),
 ]
 
-ProjectTitleArg = Annotated[str, Field(description="Project title")]
+ProjectTitleArg = Annotated[str, text_field("Project title", limits.PROJECT_TITLE)]
 
 
 ProjectDescriptionArg = Annotated[
     str,
-    Field(
-        description=(
-            f'Short "what this is", up to {MAX_PROJECT_DESCRIPTION_LENGTH} characters after '
-            "trimming; a longer one is refused with `project_description_too_long` or "
-            "`area_description_too_long`. It rides in the card of every task of the "
-            "project"
-        )
+    text_field(
+        'Short "what this is", measured after trimming. It rides in the card of every '
+        "task of the project",
+        limits.PROJECT_DESCRIPTION,
     ),
 ]
 
@@ -73,6 +74,10 @@ def register(tools: Toolset) -> None:
         the area address in place of the project key.
         """
         async with runtime.call() as (session, actor):
+            check = limits.WriteLimits()
+            check.text("title", title, limits.PROJECT_TITLE)
+            check.text("description", description, limits.PROJECT_DESCRIPTION)
+            marks = check.finish(key=key)
 
             async def create() -> ProjectKeyView:
                 created: Project | Area
@@ -84,7 +89,7 @@ def register(tools: Toolset) -> None:
                     created = await projects_service.create_project(
                         session, actor=actor, key=key, title=title, description=description
                     )
-                return project_key(created)
+                return project_key(created, over_limit=marks)
 
             return await Once.of(create_project, session, actor, idempotency_key).run(
                 result=ProjectKeyView,
