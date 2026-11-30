@@ -1,13 +1,19 @@
 """Инструмент `search_tasks`: отбор задач языком запросов, отдельными условиями или тем и другим.
 
-## Обрезка длинного текста
+## Обрезка длинного текста и страница по бюджету
 
-Тексты задач режет выдача `search_tasks` (`TRACKER_MCP_TEXT_LIMIT`): в одном ответе может
-оказаться два десятка описаний и разделов. Обрезка объявлена рядом со значением
-(`<поле>_truncated`, `<поле>_length`), а полный текст — один вызов `get_task`. Тела записей
-дела режет страница записей (`app/mcp/tools/case/entry_pages.py`: `read_entries`,
-`read_project_entries`, `wait_journal`) по предельной длине записи агента, с теми же
-признаками, а остаток тела читается по номеру записи и `body_from`.
+Каждый длинный текст строки режется на меньшем из двух: настройка `mcp_text_limit`
+(`TRACKER_MCP_TEXT_LIMIT`) и предел записи этого поля `TextLimit.hard` (H, `TRK/mcp#89`).
+Прежние задачи длиннее H режутся по H, поэтому наибольшее значение настройки (100 000)
+строку не раздувает. То же с проверками: каждая режется на том же пределе. Обрезка объявлена
+рядом со значением: `<поле>_length` — полная длина, она есть только у обрезанного поля;
+`checks_length` — сумма длин проверок до обрезки. Полный текст читает `get_task`.
+
+Страница по бюджету `RESPONSE_LIMIT` (П2, `TRK/mcp#85`, раздел 4): строк не больше `limit`,
+страница кончается перед строкой, с которой ответ вышел бы за бюджет, и продолжается курсором
+после последней показанной. Строка в худшем случае (`fields=[]`, пять текстов по H и десять
+проверок) короче бюджета, поэтому первая строка влезает всегда. Тела записей дела режет
+страница записей (`app/mcp/tools/case/entry_pages.py`).
 """
 
 from collections.abc import Sequence
@@ -28,8 +34,19 @@ from app.domain.search import (
     sortable_names,
 )
 from app.domain.tasks import TaskParent, TaskPriority, TaskStatus, feature_names
+from app.domain.write_limits import (
+    MAX_TASK_CHECKS,
+    TASK_CHECK,
+    TASK_CHECKS_TOTAL,
+    TASK_CONSTRAINTS,
+    TASK_CONTEXT,
+    TASK_DESCRIPTION,
+    TASK_GOAL,
+    TASK_OUTPUT,
+)
 from app.mcp.arguments import CursorArg, LimitArg
 from app.mcp.enums import TaskPrioritySchema, TaskStatusSchema
+from app.mcp.response_size import RESPONSE_LIMIT, compact_json, fit_within, length
 from app.mcp.tools.tasks.views import FeaturesView, features, task
 from app.mcp.toolset import READ_ONLY, Toolset
 from app.mcp.views import AuthorView, PageView, ProjectRefView, page, project_ref
@@ -274,9 +291,16 @@ TextArg = Annotated[
 
 #: Поля задачи, которые бывают длинными: описание и пять разделов. Обрезаются только они
 #: и только в выдаче поиска.
-LONG_TEXT_FIELDS: frozenset[str] = frozenset(
-    {"description", "goal", "context", "constraints", "output"}
-)
+LONG_TEXT_FIELDS: dict[str, int] = {
+    "description": TASK_DESCRIPTION.hard,
+    "goal": TASK_GOAL.hard,
+    "context": TASK_CONTEXT.hard,
+    "constraints": TASK_CONSTRAINTS.hard,
+    "output": TASK_OUTPUT.hard,
+}
+
+#: Служебные поля страницы: `next_cursor` (до ≈ 100 знаков).
+PAGE_RESERVE = 300
 
 
 # Родитель задачи в строке выдачи: ключ и название (TRK#165).
@@ -339,19 +363,15 @@ class FoundTaskView(BaseModel):
     features: FeaturesView | None = None
     parent: ParentView | None = None
     area: AreaRowView | None = None
-    # Обрезка объявляется рядом со значением, поэтому у каждого длинного поля своя пара
-    # признаков. Пять полей, десять имён — перечислены, а не собраны генератором:
-    # схему инструмента читает модель, и имя поля в ней должно быть видно как имя.
-    description_truncated: bool | None = None
+    # Обрезка объявляется рядом со значением: у каждого длинного поля своя полная длина,
+    # она есть только у обрезанного. Перечислены, а не собраны генератором: схему
+    # инструмента читает модель, и имя поля в ней должно быть видно как имя.
     description_length: int | None = None
-    goal_truncated: bool | None = None
     goal_length: int | None = None
-    context_truncated: bool | None = None
     context_length: int | None = None
-    constraints_truncated: bool | None = None
     constraints_length: int | None = None
-    output_truncated: bool | None = None
     output_length: int | None = None
+    checks_length: int | None = None
 
     @model_serializer(mode="wrap")
     def _only_what_was_asked(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -395,15 +415,17 @@ def found_task(found: FoundTask, *, fields: Sequence[str], text_limit: int) -> F
     if fields:
         selected = {*fields, MANDATORY_FIELD}
         payload = {name: value for name, value in payload.items() if name in selected}
-    for name in LONG_TEXT_FIELDS & payload.keys():
-        _clip_into(payload, name, text_limit)
+    for name, hard in LONG_TEXT_FIELDS.items():
+        if name in payload:
+            _clip_into(payload, name, min(text_limit, hard))
+    _clip_checks(payload, text_limit)
     return FoundTaskView(**payload)
 
 
 def _clip_into(payload: dict[str, Any], name: str, limit: int) -> None:
     """Обрезает поле и объявляет обрезку рядом с ним.
 
-    Признак отдельным полем, а не многоточием в тексте: агент, сравнивающий строки, не
+    Длина отдельным полем, а не многоточием в тексте: агент, сравнивающий строки, не
     должен принимать метку за часть значения. Полная длина сообщается тем же ответом —
     по ней видно, сколько осталось за краем.
     """
@@ -411,8 +433,31 @@ def _clip_into(payload: dict[str, Any], name: str, limit: int) -> None:
     if not isinstance(text, str) or len(text) <= limit:
         return
     payload[name] = text[:limit]
-    payload[f"{name}_truncated"] = True
     payload[f"{name}_length"] = len(text)
+
+
+def _clip_checks(payload: dict[str, Any], text_limit: int) -> None:
+    """Проверки не длиннее предела записи: число, длина каждой и сумма (TRK-809).
+
+    Прежние задачи несут до 100 проверок по 2 000 знаков, новые — не больше
+    `MAX_TASK_CHECKS` и `TASK_CHECKS_TOTAL.hard`. Лишние проверки отбрасываются, остальные
+    режутся; `checks_length` — полная длина всех проверок, она есть только там, где
+    что-то срезано.
+    """
+    checks = payload.get("checks")
+    if not checks:
+        return
+    kept: list[str] = []
+    room = TASK_CHECKS_TOTAL.hard
+    for check in checks[:MAX_TASK_CHECKS]:
+        piece = check[: min(text_limit, TASK_CHECK.hard, room)]
+        if not piece:
+            break
+        kept.append(piece)
+        room -= len(piece)
+    if kept != checks:
+        payload["checks"] = kept
+        payload["checks_length"] = sum(len(check) for check in checks)
 
 
 def register(tools: Toolset) -> None:
@@ -452,10 +497,13 @@ def register(tools: Toolset) -> None:
         projects that are not archived. A task of an archived project is found only when
         the search names it with `=` or `in`: its project in `project`, the task itself in
         `key`, its parent in `parent` or a root of its subtree in `under`. Rows are
-        ordered by `sort`, latest touched first (`-changed_at`) when it is left out. A long
-        text is cut at the installation limit and marked by `<field>_truncated` and
-        `<field>_length`; one task in full, with its case and the count of its links, is returned by
-        `get_task`. A closed project has no tasks in the results.
+        ordered by `sort`, latest touched first (`-changed_at`) when it is left out. A page
+        may hold fewer rows than `limit`: it ends before the row that would overflow the
+        response, and only `next_cursor: null` ends the walk. A long text is cut at the
+        installation limit or the field's write limit, whichever is smaller, and a cut field
+        carries `<field>_length`, its full length: a text without it is whole, a cut one is
+        read in full by `get_task`, which also gives the case and the count of links. A closed
+        project has no tasks in the results.
 
         An unknown field, operator or value is refused with `search_field_unknown`,
         `search_operator_not_supported` or `search_value_invalid`, the allowed values
@@ -492,17 +540,20 @@ def register(tools: Toolset) -> None:
                 cursor=cursor,
             )
             text_limit = await tools.text_limit(session)
-            return page(
-                (
-                    found_task(
-                        found,
-                        fields=outcome.resolved.fields,
-                        text_limit=text_limit,
-                    )
-                    for found in outcome.page.items
-                ),
-                next_cursor=outcome.page.next_cursor,
+            found_rows = outcome.page.items
+            rows = [
+                found_task(found, fields=outcome.resolved.fields, text_limit=text_limit)
+                for found in found_rows
+            ]
+            shown = fit_within(
+                rows,
+                lambda row: length(compact_json(row)) + 1,
+                RESPONSE_LIMIT - PAGE_RESERVE,
             )
+            next_cursor = outcome.page.next_cursor
+            if shown < len(rows):
+                next_cursor = found_rows[shown - 1].cursor
+            return page(rows[:shown], next_cursor=next_cursor)
 
 
 def _terms(

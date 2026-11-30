@@ -92,6 +92,10 @@ class Page[ItemT]:
     items: list[ItemT]
     next_cursor: str | None
     total: int | None = None
+    #: Курсор «после этой строки» для каждой строки страницы, если коллекция его отдаёт:
+    #: страница, которую вызывающий обрезает по бюджету знаков, встаёт на последнюю
+    #: показанную строку (TRK-809).
+    row_cursors: list[str] | None = None
 
 
 def encode_cursor(created_at: datetime, item_id: uuid.UUID) -> str:

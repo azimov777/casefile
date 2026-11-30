@@ -93,8 +93,8 @@ async def test_the_mcp_text_limit_follows_the_table_on_the_next_call(
         whole = await call(session, "search_tasks", project=[project.key], fields=["description"])
 
     assert cut["items"][0]["description_length"] == 1000
-    assert "description_truncated" in cut["items"][0]
-    assert "description_truncated" not in whole["items"][0]
+    assert "description_length" not in whole["items"][0]
+    assert len(whole["items"][0]["description"]) == 1000
 
 
 async def test_the_session_hours_setting_applies_to_new_sessions_only(

@@ -163,6 +163,8 @@ class FoundTask:
     #: области нет». Читается из самой задачи: область грузится с ней одним
     #: запросом, как проект.
     area: AskedArea | None = None
+    #: Курсор «после этой строки»: страница, обрезанная по бюджету знаков, продолжается им.
+    cursor: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,8 +237,11 @@ async def search_tasks(
                         if field_requested(AREA_FIELD, resolved.fields)
                         else None
                     ),
+                    cursor=cursor_after,
                 )
-                for task, features, parent in page.items
+                for (task, features, parent), cursor_after in zip(
+                    page.items, page.row_cursors or [None] * len(page.items), strict=True
+                )
             ],
             next_cursor=page.next_cursor,
             total=page.total,
