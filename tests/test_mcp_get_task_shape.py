@@ -55,7 +55,7 @@ async def test_the_answer_has_no_index_and_no_summary_field_and_five_headers(
     key = await big_task(db_session, main_actor, project)
     async with mcp_session(main_secret) as session:
         package = await call(session, "get_task", key=key)
-        case = await call(session, "get_task_case", key=key, last=5)
+        case = await call(session, "get_task_case", key=key, page="last", limit=5)
         schema = {tool.name: tool.output_schema for tool in (await session.list_tools()).tools}
 
     assert "index" not in package and "summary" not in package
