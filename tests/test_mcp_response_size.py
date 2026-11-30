@@ -31,9 +31,9 @@ from mcp_types import CallToolResult, InputRequiredResult, TextContent
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.project import Project
-from app.domain.authors import Author, AuthorKind
 from app.domain.area_links import MAX_AREA_LINK_REASON_LENGTH
 from app.domain.areas import MAX_AREA_DESCRIPTION_LENGTH
+from app.domain.authors import Author, AuthorKind
 from app.domain.case import HEADING_PAGE_LIMIT
 from app.domain.write_limits import (
     CONCLUSION_DECIDED,
@@ -100,6 +100,8 @@ AREAS = 66  # больше наибольшей страницы `list_areas` (4
 def area_key(number: int) -> str:
     """Ключ области наибольшей длины (`MAX_AREA_KEY_LENGTH`, 32): адрес идёт в каждой строке."""
     return f"area-{number:02d}-".ljust(32, "x")
+
+
 BULK_TASKS = 250
 ENTRIES = 300
 CHILDREN = 100

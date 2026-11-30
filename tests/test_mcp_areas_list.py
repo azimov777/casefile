@@ -48,7 +48,7 @@ async def walk(session: Any, tool: str, **arguments: Any) -> tuple[list[dict[str
     total = -1
     while True:
         answer = await call(session, tool, **arguments, cursor=cursor)
-        assert RESPONSE_LIMIT >= response_length_of(answer)
+        assert response_length_of(answer) <= RESPONSE_LIMIT
         total = answer["total"] if total < 0 else total
         assert answer["total"] == total
         rows += answer["items"]
@@ -58,7 +58,9 @@ async def walk(session: Any, tool: str, **arguments: Any) -> tuple[list[dict[str
 
 
 def response_length_of(answer: dict[str, Any]) -> int:
-    return len(json.dumps(answer, ensure_ascii=False, separators=(",", ":")).encode("utf-16-le")) // 2
+    return (
+        len(json.dumps(answer, ensure_ascii=False, separators=(",", ":")).encode("utf-16-le")) // 2
+    )
 
 
 async def test_list_areas_walk_equals_get_project(
@@ -70,9 +72,7 @@ async def test_list_areas_walk_equals_get_project(
             rows, total = await walk(
                 session, "list_areas", key="TRK", include_archived=archived, limit=7
             )
-            project = await call(
-                session, "get_project", key="TRK", include_archived_areas=archived
-            )
+            project = await call(session, "get_project", key="TRK", include_archived_areas=archived)
             expected = [item["address"] for item in project["areas"]]
             assert [row["address"] for row in rows] == sorted(expected)
             assert total == len(expected) == len(rows)
@@ -105,7 +105,7 @@ async def test_list_areas_counts_decisions_and_refuses(
             body="Текст",
         )
         await call(
-            session, "add_project_entry", key=SOURCE, type="finding", title="Находка", body="Т"
+            session, "add_project_entry", key=SOURCE, type="finding", title="Находка", body="Text"
         )
         listed = await call(session, "list_areas", key="TRK")
         too_big = await refuse(session, "list_areas", key="TRK", limit=MAX_AREAS_PAGE + 1)

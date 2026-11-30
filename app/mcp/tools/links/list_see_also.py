@@ -1,12 +1,12 @@
 """Инструмент `list_see_also`: связи области с другими областями — адрес, название, причина."""
 
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 from app.db.pagination import MIN_PAGE_SIZE, InvalidPageSizeError
 from app.domain.area_links import MAX_AREA_LINK_REASON_LENGTH
 from app.domain.tasks import MAX_TITLE_LENGTH
-from typing import Annotated
-
 from app.mcp.arguments import CursorArg, LimitArg
 from app.mcp.toolset import READ_ONLY, Toolset
 from app.mcp.views import CountedPageView
@@ -53,7 +53,7 @@ def register(tools: Toolset) -> None:
         own links are not followed. `total` is the number of links at the moment of reading.
         A project key is refused.
         """
-        async with runtime.call() as (session, actor):
+        async with runtime.call() as (session, _):
             size = await tools.page_limit(session, limit)
             if not MIN_PAGE_SIZE <= size <= MAX_SEE_ALSO_PAGE:
                 if limit:
@@ -71,4 +71,6 @@ def register(tools: Toolset) -> None:
                 )
                 for link in listed.items
             ]
-            return CountedPageView(items=lines, next_cursor=listed.next_cursor, total=listed.total or 0)
+            return CountedPageView(
+                items=lines, next_cursor=listed.next_cursor, total=listed.total or 0
+            )

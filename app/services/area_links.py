@@ -68,8 +68,11 @@ async def list_see_also_page(
     """Страница исходящих связей области по адресу цели и их число (`total`)."""
     links = await list_see_also(session, area)
     return page_of_sorted(
-        links, key_of=lambda link: link.target.address, id_of=lambda link: link.id,
-        limit=limit, cursor=cursor,
+        links,
+        key_of=lambda link: link.target.address,
+        id_of=lambda link: link.id,
+        limit=limit,
+        cursor=cursor,
     )
 
 

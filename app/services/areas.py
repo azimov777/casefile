@@ -98,7 +98,9 @@ async def list_areas_by_key(
 ) -> Page[Area]:
     """Страница областей проекта по ключу и их число (`total`) — для `list_areas` MCP."""
     areas = await list_areas(session, project, actor=actor, include_archived=include_archived)
-    return page_of_sorted(areas, key_of=lambda a: a.key, id_of=lambda a: a.id, limit=limit, cursor=cursor)
+    return page_of_sorted(
+        areas, key_of=lambda a: a.key, id_of=lambda a: a.id, limit=limit, cursor=cursor
+    )
 
 
 async def list_areas_page(

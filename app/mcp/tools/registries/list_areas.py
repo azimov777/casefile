@@ -36,7 +36,9 @@ class AreaRowView(BaseModel):
     address: str
     title: str = Field(description=f"Title of the area, up to {MAX_TITLE_LENGTH} characters")
     description: str = Field(
-        description=f"What the area is, up to {MAX_AREA_DESCRIPTION_LENGTH} characters; may be empty"
+        description=(
+            f"What the area is, up to {MAX_AREA_DESCRIPTION_LENGTH} characters; may be empty"
+        )
     )
     decisions: int = Field(description="Number of decisions in force in the area's case")
     findings: int = Field(description="Number of findings in force in the area's case")
@@ -82,7 +84,9 @@ def register(tools: Toolset) -> None:
                 cursor=cursor,
             )
             rows = [await _row(session, area, actor=actor) for area in listed.items]
-            return CountedPageView(items=rows, next_cursor=listed.next_cursor, total=listed.total or 0)
+            return CountedPageView(
+                items=rows, next_cursor=listed.next_cursor, total=listed.total or 0
+            )
 
 
 async def _row(session: AsyncSession, area: Area, *, actor: Actor) -> AreaRowView:
