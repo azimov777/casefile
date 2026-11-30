@@ -5,7 +5,7 @@
 `app/mcp/views.py`.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, JsonValue, SerializerFunctionWrapHandler,
 
 from app.db.models.entry import Entry
 from app.domain.case import (
+    REF_TITLE_LIMIT,
     AnswerFacts,
     AssigneeChangedFacts,
     AttachmentFacts,
@@ -384,6 +385,54 @@ def entry_row(value: EntryHeading, target: EntryTarget | None) -> EntryRowView:
 # типизации, названное по месту»): нагрузка своя у каждого типа записи, и типизирует
 # её отдельная задача — сразу в обоих интерфейсах, иначе они разойдутся. `JsonValue`,
 # а не `Any`: форма свободна, но значение обязано быть представимо в JSON.
+class RefView(BaseModel):
+    """A reference of an entry and what it points at."""
+
+    ref: str = Field(
+        description=(
+            "The reference as filed: a task `TRK-42`, an entry of a task `TRK-42#12`, of a "
+            "project `TRK#7`, of an area `TRK/mcp#3` or of a discussion `TRK~7#3`, a "
+            "discussion `TRK~7`, or a URL"
+        )
+    )
+    title: str | None = Field(
+        default=None,
+        description=(
+            "Title of the task, entry or discussion the reference points at, cut to "
+            f"{REF_TITLE_LIMIT} characters with `…` at the end. Absent on a URL, on a target "
+            "that does not exist, and on a target in a project closed to the caller"
+        ),
+    )
+    title_length: int | None = Field(
+        default=None,
+        description="Full length of the title; present only when `title` is cut",
+    )
+
+    @model_serializer(mode="wrap")
+    def _named_only_where_it_is_known(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        """Убирает `title` и `title_length`, когда названия нет или оно целое."""
+        dumped: dict[str, Any] = handler(self)
+        if self.title is None:
+            dumped.pop("title", None)
+        if self.title_length is None:
+            dumped.pop("title_length", None)
+        return dumped
+
+
+def ref_view(ref: str, titles: Mapping[str, str] | None) -> RefView:
+    """Ссылка с названием цели из `titles`; длинное название режется с «…» и называет длину."""
+    title = None if titles is None else titles.get(ref)
+    if title is None:
+        return RefView(ref=ref)
+    if len(title) <= REF_TITLE_LIMIT:
+        return RefView(ref=ref, title=title)
+    return RefView(
+        ref=ref, title=title[: REF_TITLE_LIMIT - 1].rstrip() + "…", title_length=len(title)
+    )
+
+
 class EntryView(BaseModel):
     """Case entry in full."""
 
@@ -411,7 +460,7 @@ class EntryView(BaseModel):
     title: str
     body: str
     payload: dict[str, JsonValue]
-    refs: list[str]
+    refs: list[RefView]
     created_at: datetime
     action_id: str | None = Field(
         default=None,
@@ -443,13 +492,13 @@ class EntryView(BaseModel):
         default=None,
         description="Present only on an entry that attaches files, in order",
     )
-    lifted_by: list[str] | None = Field(
+    lifted_by: list[RefView] | None = Field(
         default=None,
         description=(
             "Present only on a draft (a `decision` or `finding` of a task's case filed "
             "with `draft_for`) returned by `read_entries`: the entries of the named project's "
-            "or area's case that reference the draft in `refs`, as `TRK/mcp#5`; empty "
-            "while it is not lifted. Absent on other entries and in `wait_journal`"
+            "or area's case that reference the draft in `refs`, as `TRK/mcp#5` with its "
+            "title; empty while it is not lifted. Absent on other entries and in `wait_journal`"
         ),
     )
 
@@ -486,6 +535,7 @@ def entry(
     discussion: str | None = None,
     standing: Standing | None = None,
     lifted_by: Sequence[str] | None = None,
+    titles: Mapping[str, str] | None = None,
     files: Sequence[FileCard] | None = None,
 ) -> EntryView:
     """Запись дела целиком. Ключ владельца приходит извне: у записи только `task_id`,
@@ -496,7 +546,9 @@ def entry(
     или заметки, посчитанный чтением дела проекта или области; без него `status` и
     `superseded_by` в ответе MCP нет вовсе (в REST — `null`). `lifted_by` — подъёмы
     черновика, посчитанные чтением дела задачи; без него поля в ответе MCP нет. `files` —
-    карточки вложений записи (`files_service.entry_attachments`); у записи без вложений поля нет."""
+    карточки вложений записи (`files_service.entry_attachments`); у записи без вложений поля нет.
+    `titles` — названия целей ссылок (`case_service.ref_titles`): ссылка без названия в них
+    остаётся голой."""
     owners = [key for key in (task_key, project_key, area, discussion) if key is not None]
     assert len(owners) == 1, "entry owner is exactly one key"
     return EntryView(
@@ -512,12 +564,12 @@ def entry(
         title=value.title,
         body=value.body,
         payload=read_payload(value.type, value.payload),
-        refs=list(value.refs),
+        refs=[ref_view(ref, titles) for ref in value.refs],
         created_at=value.created_at,
         action_id=None if value.action_id is None else str(value.action_id),
         status=None if standing is None else standing.status,
         superseded_by=None if standing is None else standing.superseded_by,
-        lifted_by=None if lifted_by is None else list(lifted_by),
+        lifted_by=None if lifted_by is None else [ref_view(ref, titles) for ref in lifted_by],
         files=None if not files else [attached_file(card) for card in files],
     )
 

@@ -324,6 +324,14 @@ def without_empty_standing(value: Any) -> Any:
         del kept["lifted_by"]
     if "files" in kept and kept["files"] == []:
         del kept["files"]
+    # Ссылка в ответе MCP — `{ref, title}` (TRK-868), в REST — строка. Сверка REST с MCP
+    # сравнивает адреса: название цели у REST не берётся.
+    for name in ("refs", "lifted_by"):
+        if isinstance(kept.get(name), list):
+            kept[name] = [
+                item["ref"] if isinstance(item, dict) and "ref" in item else item
+                for item in kept[name]
+            ]
     return kept
 
 

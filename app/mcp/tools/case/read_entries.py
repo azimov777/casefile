@@ -34,6 +34,11 @@ def register(tools: Toolset) -> None:
         entries of the named case that reference it in `refs`, empty while it is not
         lifted.
 
+        A reference in `refs` and `lifted_by` is `ref` with the `title` of the task, entry
+        or discussion it points at; a URL, a missing target and a target in a project
+        closed to you have none. A title cut at its limit ends with `…` and `title_length`
+        gives the full length; the target itself is read by its address.
+
         Entries of many cases in one stream, with a wait for new ones, come from
         `wait_journal`.
         """
@@ -50,12 +55,19 @@ def register(tools: Toolset) -> None:
                 cursor=cursor,
             )
             attached = await files_service.entry_attachments(session, listed.items)
+            titles = await case_service.entry_ref_titles(
+                session,
+                listed.items,
+                actor=actor,
+                lifts=[ref for refs in listed.lifts.values() for ref in refs],
+            )
             return page(
                 (
                     entry(
                         item,
                         task_key=task.key,
                         lifted_by=listed.lifts.get(item.no),
+                        titles=titles,
                         files=attached.get(item.id),
                     )
                     for item in listed.items
