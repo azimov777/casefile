@@ -32,6 +32,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.project import Project
 from app.domain.authors import Author, AuthorKind
+from app.domain.case import HEADING_PAGE_LIMIT
+from app.domain.write_limits import (
+    CONCLUSION_DECIDED,
+    ENTRY_BODY,
+    OPTION_TEXT,
+    QUESTION_BODY,
+    SUMMARY_BLOCKERS,
+    SUMMARY_DONE,
+    SUMMARY_NEXT_STEP,
+    SUMMARY_REMAINING,
+    SUMMARY_UNMEASURED,
+    VERDICT_EVIDENCE,
+)
 from app.mcp.response_size import RESPONSE_LIMIT, response_length
 from app.services import areas as areas_service
 from app.services import files as files_service
@@ -89,7 +102,7 @@ def body_of(number: int) -> int:
     это не прячет: страницы остаются в сотни раз длиннее 35 000, а каждое предельное
     значение само длиннее предела.
     """
-    return 65_536 if number % 10 == 0 else 4_000
+    return ENTRY_BODY.hard if number % 10 == 0 else 4_000
 
 
 @dataclass
@@ -221,15 +234,15 @@ async def build(session: ClientSession, world: World) -> None:
             title=big(255, f"Запись {number} "),
             body=big(body_of(number)),
         )
-    part = big(16_384)
+    part = big(SUMMARY_DONE.hard)
     await call(
         session,
         "add_summary",
         key=big_task,
         done=part,
-        remaining=part,
-        blockers=part,
-        next_step=part,
+        remaining=big(SUMMARY_REMAINING.hard),
+        blockers=big(SUMMARY_BLOCKERS.hard),
+        next_step=big(SUMMARY_NEXT_STEP.hard),
     )
     for number in range(CHILDREN):
         await new_task(world, f"Ребёнок {number}", parent=big_task)
@@ -317,6 +330,7 @@ simple("wait_journal", project="TRK", after=0, limit=200, timeout=0)
 simple("list_discussions", project="TRK", limit=200)
 simple("list_files", project="TRK", limit=200)
 simple("list_task_links", key="TRK-1", limit=97)
+simple("list_task_entries", key="TRK-1", limit=HEADING_PAGE_LIMIT)
 
 
 @case("get_task")
@@ -340,7 +354,7 @@ async def _add_entry(world: World) -> CallToolResult:
         key=world.big_task,
         type="finding",
         title=big(255),
-        body=big(65_536),
+        body=big(ENTRY_BODY.hard),
         refs=[f"TRK#{no}" for no in world.decision_nos[:50]],
     )
 
@@ -353,21 +367,21 @@ async def _add_project_entry(world: World) -> CallToolResult:
         key="TRK",
         type="finding",
         title=big(255),
-        body=big(65_536),
+        body=big(ENTRY_BODY.hard),
     )
 
 
 @case("add_summary")
 async def _add_summary(world: World) -> CallToolResult:
-    part = big(16_384)
+    part = big(SUMMARY_DONE.hard)
     return await raw(
         world,
         "add_summary",
         key=world.big_task,
         done=part,
-        remaining=part,
-        blockers=part,
-        next_step=part,
+        remaining=big(SUMMARY_REMAINING.hard),
+        blockers=big(SUMMARY_BLOCKERS.hard),
+        next_step=big(SUMMARY_NEXT_STEP.hard),
     )
 
 
@@ -379,7 +393,7 @@ async def _add_verdict(world: World) -> CallToolResult:
         key=world.spare["verdict"],
         check_no=1,
         outcome="passed",
-        evidence=big(65_536),
+        evidence=big(VERDICT_EVIDENCE.hard),
     )
 
 
@@ -391,8 +405,8 @@ async def _ask(world: World) -> CallToolResult:
         key=world.spare["verdict"],
         addressees=["owner"],
         title=big(255),
-        body=big(65_536),
-        options=[{"label": f"вариант {n}", "text": big(500)} for n in range(8)],
+        body=big(QUESTION_BODY.hard),
+        options=[{"label": f"вариант {n}", "text": big(OPTION_TEXT.hard)} for n in range(8)],
         refs=[f"TRK#{no}" for no in world.decision_nos[:50]],
     )
     if not result.is_error and result.structured_content is not None:
@@ -408,7 +422,7 @@ async def _answer(world: World) -> CallToolResult:
         "answer",
         key=world.spare["discussion"],
         question_no=int(world.spare["question_no"]),
-        body=big(65_536),
+        body=big(ENTRY_BODY.hard),
     )
 
 
@@ -428,7 +442,7 @@ async def _resolve(world: World) -> CallToolResult:
         key=world.spare["remark"],
         remark_no=int(remark["no"]),
         outcome="fixed",
-        body=big(65_536),
+        body=big(ENTRY_BODY.hard),
     )
 
 
@@ -438,7 +452,7 @@ async def _add_conclusion(world: World) -> CallToolResult:
         world,
         "add_conclusion",
         key=world.spare["discussion"],
-        decided=big(200) + "\n" + big(16_000),
+        decided=big(200) + "\n" + big(CONCLUSION_DECIDED.hard - 201),
         superseded="nothing",
         open="nothing",
     )
@@ -458,7 +472,7 @@ async def _close_discussion(world: World) -> CallToolResult:
         world,
         "close_discussion",
         key=asked["discussion"],
-        decided=big(200) + "\n" + big(16_000),
+        decided=big(200) + "\n" + big(CONCLUSION_DECIDED.hard - 201),
         superseded="nothing",
         open="nothing",
     )
@@ -495,7 +509,7 @@ async def _transition(world: World) -> CallToolResult:
 
 @case("close_task")
 async def _close_task(world: World) -> CallToolResult:
-    part = big(16_384)
+    part = big(SUMMARY_DONE.hard)
     return await raw(
         world,
         "close_task",
@@ -505,10 +519,12 @@ async def _close_task(world: World) -> CallToolResult:
             "remaining": "nothing",
             "blockers": "nothing",
             "next_step": "no steps",
-            "unmeasured": part,
+            "unmeasured": big(SUMMARY_UNMEASURED.hard),
         },
-        verdicts=[{"check_no": 1, "outcome": "passed", "evidence": big(65_536)}],
-        entries=[{"type": "artifact", "title": big(255), "body": big(65_536)} for _ in range(5)],
+        verdicts=[{"check_no": 1, "outcome": "passed", "evidence": big(VERDICT_EVIDENCE.hard)}],
+        entries=[
+            {"type": "artifact", "title": big(255), "body": big(ENTRY_BODY.hard)} for _ in range(5)
+        ],
     )
 
 
