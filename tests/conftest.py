@@ -309,10 +309,40 @@ def package_as_mcp(package: dict[str, Any]) -> dict[str, Any]:
     for name in ("questions", "remarks", "children_unclosed"):
         state.pop(name)
     state["hidden_blockers"] = sum(1 for item in state["blockers"] if item == "[closed project]")
+    # Сводка одна и целиком в `state.last_summary` (TRK-807); `recent`, `recent_total` и
+    # `after_summary` несут шапки последних записей и номер сводки.
+    for name in ("recent", "recent_total", "after_summary"):
+        state.pop(name)
+    summary = shaped.pop("summary")
+    if summary is not None:
+        payload = summary["payload"]
+        state["last_summary"] = {
+            "no": state["last_summary"]["no"],
+            "at": state["last_summary"]["at"],
+            **{name: payload[name] for name in ("done", "remaining", "blockers", "next_step")},
+            "unmeasured": payload.get("unmeasured"),
+        }
+    # Шапки пяти последних записей дела вместо описи; цель записи сверяют тесты вида.
+    shaped["last_entries"] = [
+        {
+            **{name: heading[name] for name in ("no", "type", "author", "created_at", "title")},
+            "target": None,
+        }
+        for heading in shaped.pop("index")[-5:]
+    ]
     for name in ("blockers", "decisions_after_card", "discussions_after_card"):
         state[name] = len(state[name])
     shaped["state"] = state
     return shaped
+
+
+def without_targets(package: dict[str, Any]) -> dict[str, Any]:
+    """Пакет MCP без целей в шапках `last_entries`: их названия берёт запрос, REST их не несёт.
+
+    Цель шапки проверяют тесты вида; сверка с REST (`package_as_mcp`) — всё остальное.
+    """
+    rows = [{**row, "target": None} for row in package["last_entries"]]
+    return {**package, "last_entries": rows}
 
 
 def without_empty_standing(value: Any) -> Any:

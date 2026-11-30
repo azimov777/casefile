@@ -6,41 +6,38 @@
 (TRK-857#25: таблица занижает строку, итог задаёт этот тест). Предел ответа W = 35 000
 (TRK/mcp#88), мерится компактный JSON `structuredContent`.
 
-В `get_task` списков, кроме шапок последних записей дела (TRK-807, пять по 692 знака,
-заложены константой), нет: вопросы, замечания, обсуждения, блокеры, решения и записи
-после правки идут числом (заключение TRK~53#7).
+В `get_task` списков, кроме шапок пяти последних записей дела (TRK-807, строки
+`EntryRowView` на пределах), нет: вопросы, замечания, обсуждения, блокеры, решения и записи
+после правки идут числом (заключение TRK~53#7). Сводка одна, целиком, в `state.last_summary`:
+её части стоят на пределах H и обрезка названа в `cut`.
 """
 
 import json
 from datetime import UTC, datetime
 
-import pytest
-
 from app.domain.tasks import MAX_DECISIONS, MAX_TASK_KEY_LENGTH
-from app.mcp.tools.case.views import EntryView, RefView
+from app.mcp.tools.case.views import EntryRowView, EntryTargetView
 from app.mcp.tools.discussions.list_discussions import (
     MAX_DISCUSSIONS_PAGE,
     ConclusionRefView,
     DiscussionRowView,
 )
-from app.mcp.tools.tasks.get_task import LinkOtherView, RelationsView, TaskPackageView
+from app.mcp.tools.tasks.get_task import LAST_ENTRIES, LinkOtherView, RelationsView, TaskPackageView
 from app.mcp.tools.tasks.list_task_decisions import (
     DecisionSuccessorView,
     TaskDecisionsView,
     TaskDecisionView,
 )
 from app.mcp.tools.tasks.state import (
-    StateSummaryView,
+    PackageStateView,
+    StateFullSummaryView,
     StateTransitionView,
     StateWarningView,
-    TaskStateView,
 )
 from app.mcp.tools.tasks.views import FeaturesView, TaskAreaView, TaskProjectView, TaskView
 from app.mcp.views import AuthorView, page
 
 W = 35_000
-#: Пять шапок последних записей дела (TRK-807): 5 × 692 по TRK-857#14.
-RESERVED_HEADERS = 5 * 692
 #: Жёсткие пределы H текстов задачи (TRK/mcp#89, TRK-872#16): сумма 13 235.
 TEXTS = {
     "title": 255,
@@ -60,32 +57,33 @@ DECISION_REF = "P" * 16 + "/" + "a" * 32 + "#999999"
 BIG = 999_999
 
 
-def _summary() -> EntryView:
-    """Сводка на пределах: названия и части по H (TRK-872#16), 50 ссылок с названием цели."""
-    return EntryView(
-        id="i" * 36,
-        seq=BIG,
+def _summary() -> StateFullSummaryView:
+    """Сводка на пределах H (TRK-872#16): все пять частей, обрезка названа у каждой."""
+    return StateFullSummaryView(
         no=BIG,
-        task_key=KEY,
-        project_key=None,
-        type="summary",
-        author=AuthorView(kind="agent", signature="s" * 64),
-        title=TITLE,
-        body="я" * 6_600,
-        payload={
-            "done": "я" * 2_200,
-            "remaining": "я" * 1_100,
-            "blockers": "я" * 550,
-            "next_step": "я" * 660,
-            "unmeasured": "я" * 1_100,
-        },
-        refs=[RefView(ref="я" * 300, title="я" * 100, title_length=255)] * 50,
-        created_at=MOMENT,
-        action_id="a" * 36,
+        at="2026-11-29T21:54Z",
+        done="я" * 2_200,
+        remaining="я" * 1_100,
+        blockers="я" * 550,
+        next_step="я" * 660,
+        unmeasured="я" * 1_100,
+        cut=dict.fromkeys(("done", "remaining", "blockers", "next_step", "unmeasured"), BIG),
     )
 
 
-def _package(with_summary: bool = False) -> TaskPackageView:
+def _row() -> EntryRowView:
+    """Шапка записи на пределах: подпись 64, заголовок 255, цель с ключом 36 и названием 255."""
+    return EntryRowView(
+        no=BIG,
+        type="verdict",
+        author=AuthorView(kind="agent", signature="s" * 64),
+        created_at=MOMENT,
+        title=TITLE,
+        target=EntryTargetView(kind="task", no=BIG, key=KEY, title=TITLE),
+    )
+
+
+def _package() -> TaskPackageView:
     author = AuthorView(kind="agent", signature="s" * 64)
     card = TaskView(
         id="i" * 36,
@@ -111,7 +109,7 @@ def _package(with_summary: bool = False) -> TaskPackageView:
         created_at=MOMENT,
         updated_at=MOMENT,
     )
-    state = TaskStateView(
+    state = PackageStateView(
         status="in_progress",
         last_transition=StateTransitionView(
             no=BIG,
@@ -121,16 +119,7 @@ def _package(with_summary: bool = False) -> TaskPackageView:
             by="s" * 64,
             reason="я" * 160,
         ),
-        last_summary=StateSummaryView(
-            no=BIG,
-            at="2026-11-29T21:54Z",
-            next_step="я" * 160,
-            blockers="я" * 160,
-            unmeasured="я" * 200,
-        ),
-        after_summary=BIG,
-        recent=["#999999 verdict " + "s" * 64 + " 2026-11-29T21:54Z: " + SHORT] * 4,
-        recent_total=BIG,
+        last_summary=_summary(),
         warning=StateWarningView(no=BIG, by="s" * 64, title=SHORT),
         blockers=BIG,
         hidden_blockers=BIG,
@@ -157,9 +146,8 @@ def _package(with_summary: bool = False) -> TaskPackageView:
             last_entry_at=MOMENT,
         ),
         discussion_count=BIG,
-        summary=_summary() if with_summary else None,
         transitions=["backlog", "open", "in_progress", "done", "cancelled"],
-        index=[],
+        last_entries=[_row()] * LAST_ENTRIES,
     )
 
 
@@ -180,22 +168,9 @@ def _decisions() -> TaskDecisionsView:
 
 
 def test_get_task_stays_under_the_limit_with_every_field_at_its_limit() -> None:
-    """Без `summary`: её предел и обрезку задаёт TRK-807 (части сводки уже в `state`)."""
-    card = _size(_package().model_dump(mode="json"))
-    length = card + RESERVED_HEADERS
-    print(f"GET_TASK_LENGTH card_and_state={card} headers={RESERVED_HEADERS} total={length}")
-    assert length <= W
-
-
-@pytest.mark.xfail(
-    reason="ждёт TRK-807: сводка целиком при пределах H и пятидесяти названных ссылках "
-    "выводит ответ за 35 000 знаков",
-    strict=True,
-)
-def test_get_task_with_the_whole_summary_stays_under_the_limit() -> None:
-    card = _size(_package(with_summary=True).model_dump(mode="json"))
-    length = card + RESERVED_HEADERS
-    print(f"GET_TASK_WITH_SUMMARY card_and_state={card} headers={RESERVED_HEADERS} total={length}")
+    """Все поля на пределах, сводка целиком по H, пять шапок с названными целями."""
+    length = _size(_package().model_dump(mode="json"))
+    print(f"GET_TASK_LENGTH total={length}")
     assert length <= W
 
 

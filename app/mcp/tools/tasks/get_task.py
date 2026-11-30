@@ -3,23 +3,23 @@
 Скаляры пакета те же, что у `GET /api/v1/tasks/{key}`; списки, которые могут расти, идут
 числом, а перечисляют их отдельные методы (TRK-859, TRK-866): связи — `list_task_links`,
 решения задачи — `list_task_decisions`, обсуждения — `list_discussions`, открытые вопросы и
-замечания — `list_task_entries`. Опись дела — строками из `app/mcp/tools/case/views.py`.
+замечания — `list_task_entries`. Дело — шапки пяти последних записей, строками `EntryRowView`
+из `app/mcp/tools/case/views.py` (TRK-807, TRK~49#7); опись и тела читает `get_task_case`.
+Сводка одна, целиком — `state.last_summary` (TRK-807#12).
 """
-
-from collections.abc import Mapping
 
 from pydantic import BaseModel, Field
 
-from app.db.models.entry import Entry
 from app.domain.links import LinkKind
 from app.mcp.arguments import TaskKeyArg
 from app.mcp.enums import TaskStatusSchema
-from app.mcp.tools.case.views import EntryView, HeadingView, entry, heading
-from app.mcp.tools.tasks.state import TaskStateView, task_state
+from app.mcp.tools.case.views import EntryRowView, entry_row
+from app.mcp.tools.tasks.state import PackageStateView, package_state
 from app.mcp.tools.tasks.views import FeaturesView, TaskView, features, task
 from app.mcp.toolset import READ_ONLY, Toolset
 from app.services import case as case_service
 from app.services import tasks as tasks_service
+from app.services.case import HeadingRow
 from app.services.links import TaskLink
 from app.services.tasks import TaskPackage
 
@@ -56,11 +56,15 @@ def relations(package: TaskPackage) -> RelationsView:
     )
 
 
+#: Сколько последних записей дела `get_task` показывает шапками (TRK~49#7).
+LAST_ENTRIES = 5
+
+
 # Пакет преемника: всё, что нужно агенту с чистым контекстом, одним вызовом.
 class TaskPackageView(BaseModel):
-    """Task package, `state` first."""
+    """Task package."""
 
-    state: TaskStateView
+    state: PackageStateView
     task: TaskView
     #: Родитель — единственная связь, названная ключом и названием; цели у него здесь нет
     #: (TRK-859): она в его собственном `get_task`.
@@ -70,38 +74,30 @@ class TaskPackageView(BaseModel):
         description="How many project and area decisions the task relies on",
     )
     features: FeaturesView
-    summary: EntryView | None = None
     discussion_count: int = Field(description="How many discussions the task is attached to")
     transitions: list[TaskStatusSchema]
-    index: list[HeadingView]
+    last_entries: list[EntryRowView] = Field(
+        description="Lines of the latest entries of the case, up to five, by number"
+    )
 
 
-def task_package(package: TaskPackage, titles: Mapping[str, str] | None = None) -> TaskPackageView:
+def task_package(package: TaskPackage, rows: list[HeadingRow]) -> TaskPackageView:
     """Пакет преемника: всё, что нужно агенту с чистым контекстом, одним вызовом.
 
     Скаляры совпадают с `GET /api/v1/tasks/{key}`, а списки свёрнуты в числа, и тест сверки
-    `package_as_mcp` сворачивает REST так же.
+    `package_as_mcp` сворачивает REST так же. `rows` — строки последних записей дела.
     """
-    key = package.task.key
     return TaskPackageView(
-        state=task_state(package),
+        state=package_state(package),
         task=task(package.task),
         parent=None if package.parent is None else link_other(package.parent),
         relations=relations(package),
         decision_count=len(package.decisions),
         features=features(package.features),
-        summary=None
-        if package.summary is None
-        else entry(package.summary, task_key=key, titles=titles),
         discussion_count=len(package.discussions),
         transitions=list(package.transitions),
-        index=[heading(item) for item in package.index],
+        last_entries=[entry_row(row.heading, row.target) for row in rows],
     )
-
-
-def package_entries(package: TaskPackage) -> list[Entry]:
-    """Записи, которые пакет отдаёт целиком: у их ссылок берутся названия целей."""
-    return [] if package.summary is None else [package.summary]
 
 
 def register(tools: Toolset) -> None:
@@ -110,9 +106,10 @@ def register(tools: Toolset) -> None:
 
     @tools.tool(title="Get task", annotations=READ_ONLY)
     async def get_task(key: TaskKeyArg) -> TaskPackageView:
-        """Returns one task in a single call: `state` first, card, `parent`, computed features,
-        latest summary, case index and transition targets. Every list that can grow comes as a
-        number, and the method that lists it is named below.
+        """Returns one task in a single call: `state`, card, `parent`, computed features and
+        transition targets, and `last_entries`, the lines of the latest five entries of the case
+        without bodies. Every list that can grow comes as a number, and the method that lists
+        it is named below.
 
         Counts and the methods that list them:
         - open questions `features.open_questions` and remarks without a resolution
@@ -129,11 +126,11 @@ def register(tools: Toolset) -> None:
           `list_task_entries(key, types=["decision"], after_no=<no>)`, and
           `state.discussions_after_card`, conclusions and answers of people among them.
 
-        `state` is computed on read: last transition with its reason, parts of the latest
-        summary, entries after it. `parent` is the one parent, `null` at the top.
-
-        The summary covers the case up to its own `no`: later entries come from
-        `read_entries` with `after_no`; each of its `refs` has the target's `title`.
+        `state` is computed on read: last transition with its reason and the one latest
+        summary, with its `no`; a part cut at its limit is named in `cut`, and
+        `read_entries(key, nos=[no])` gives it whole in `payload`. Bodies and the
+        rest of the case come from `get_task_case(key, last=N)` and `read_entries`;
+        `last_entries` lines are the rows `list_task_entries` gives.
         `transitions` lists the table's targets, not moves checked in advance: `transition`
         checks them. `in_progress` is open when `blocked`, `deferred` and
         `open_blocking_questions` say so.
@@ -142,5 +139,7 @@ def register(tools: Toolset) -> None:
             package = await tasks_service.read_task_package(session, key, actor=actor)
             return task_package(
                 package,
-                await case_service.entry_ref_titles(session, package_entries(package), actor=actor),
+                await case_service.heading_rows(
+                    session, package.index[-LAST_ENTRIES:], actor=actor
+                ),
             )

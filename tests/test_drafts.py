@@ -374,7 +374,7 @@ async def test_a_draft_address_of_another_project_is_refused(
             "TRK",
         )
         assert problem["allowed"] == ["TRK", "TRK/core"]
-    assert [line["type"] for line in index["index"]] == ["created"]
+    assert [line["type"] for line in index["last_entries"]] == ["created"]
 
 
 async def test_a_draft_address_of_a_missing_or_archived_area_is_refused(
@@ -417,7 +417,7 @@ async def test_a_draft_address_on_a_note_or_an_attempt_is_refused(
 
     problem = _draft_problem(refusal)
     assert (problem["reason"], problem["allowed_for"]) == ("not_allowed", ["decision", "finding"])
-    assert [line["type"] for line in index["index"]] == ["created"]
+    assert [line["type"] for line in index["last_entries"]] == ["created"]
 
 
 async def test_a_malformed_draft_address_is_refused_by_the_tool(
