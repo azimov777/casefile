@@ -172,8 +172,8 @@ BodyFromArg = Annotated[
             "Characters to skip at the start of every body shown: `0` from the start. A "
             "body longer than "
             f"{limits.ENTRY_BODY.hard} characters comes cut, with `body_truncated` and "
-            "`body_length`; pass the entry's `no` in `nos` and `body_from` equal to the "
-            "characters already read to get the next part"
+            "`body_length`; the next part is the entry's `no` in `nos` with `body_from` set "
+            "to the characters already read"
         ),
     ),
 ]

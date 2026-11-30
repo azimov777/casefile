@@ -93,8 +93,8 @@ def register(tools: Toolset) -> None:
         call continues from the `seq` of the last entry received; `head` is the highest
         `seq` of the selection, so `timeout=0` and then `after=head` waits only for new
         entries. Each `refs` item names its target by `title`, as `read_entries` does. A page
-        may hold fewer than `limit` entries, as there; a cut body (`body_truncated`) is read
-        by its address in `read_entries` or `read_project_entries`. With
+        can end sooner than `limit` by its size, `next_cursor` continues it; a cut body
+        (`body_truncated`) is read by its address in `read_entries` or `read_project_entries`. With
         `types=["answer"]` and `task`, one call covers an answer expected within `timeout`.
 
         Entries already filed in one case, by number, are returned by `read_entries` and
