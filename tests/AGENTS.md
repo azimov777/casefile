@@ -89,6 +89,7 @@
 - `test_plugin_*.py` — манифесты плагинов и узкая ветка `plugin`
 - `test_skill_*.py` — файлы скилов `skills/*/SKILL.md` по формату agentskills.io
 - `test_mcp_response_size.py` — предел ответа инструмента MCP 35 000 знаков: случай на каждый инструмент из `tools/list` и на крупнейшие отказы на крупных данных, сверка имён с реестром, `OVER_LIMIT` со строгим `xfail` и ключом задачи программы TRK-804
+- `test_mcp_entry_pages.py` — обход страниц `read_entries`, `read_project_entries` и `wait_journal` на 310 записях с телами до 65 536 знаков: каждая запись один раз, ответы в пределе, обрезанное тело дочитывается `body_from` знак в знак
 - `test_mcpb_manifest.py` — расширение Claude Desktop `mcpb/`: версия, имя сервера, мост
 - `test_server_json.py` — карточка `server.json` против вендорной схемы из `data/`
 - `test_readme_tools.py` — README для каталогов MCP против зарегистрированных инструментов

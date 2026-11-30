@@ -75,9 +75,6 @@ CHILD_TASKS = frozenset({"TRK-806", "TRK-807", "TRK-808", "TRK-809", "TRK-810"})
 OVER_LIMIT: dict[str, str] = {
     "get_project": "TRK-806",
     "get_task": "TRK-807",
-    "read_entries": "TRK-808",
-    "read_project_entries": "TRK-808",
-    "wait_journal": "TRK-808",
     "search_tasks": "TRK-809",
     "list_files": "TRK-810",
     "delete_files": "TRK-810",
