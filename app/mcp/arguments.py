@@ -67,10 +67,10 @@ def limit_phrase(limit: TextLimit) -> str:
     """Фраза о пределе для описания поля: число из константы, зона и пометка."""
     if limit.has_zone:
         return (
-            f"up to {limit.soft} characters; up to 10 % more is filed with an "
-            "`over_limit` mark in the response, longer is refused with `too_long`"
+            f"up to {limit.soft} characters, 10 % more is filed and flagged `over_limit`, "
+            "longer is refused (`too_long`)"
         )
-    return f"up to {limit.soft} characters; longer is refused with `too_long`"
+    return f"up to {limit.soft} characters, longer is refused (`too_long`)"
 
 
 def text_field(description: str, limit: TextLimit, **kwargs: object) -> FieldInfo:

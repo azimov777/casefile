@@ -531,14 +531,12 @@ class EntryFieldsInvalidError(ValidationError):
     у ответа ещё `already_answered` (вопрос уже закрыт ответом), `not_an_option` и
     `question_has_no_options` (выбор варианта, см. выше) и
     `not_after_question` (заменивший вопрос задан не позже снимаемого);
+    у записи через MCP — `too_long` (текст длиннее границы отказа: поле, длина `got`,
+    граница `max`, видимый предел `limit`; до границы запись принимается с пометкой
+    `over_limit`, `app/domain/write_limits.py`) и `too_many` (ссылок больше предела);
     у `refs` — `not_a_reference` (строка не ссылка трекера и не URL со схемой: `7`, `#7`,
     `docs/x.md`) и `malformed_entry_ref`; у `supersedes` решения и заметки проекта —
     `unknown_entry` и `not_a_decision` или `not_a_finding` (номер записи другого типа).
-
-    Путь MCP отказывает ещё по длине записываемого текста (`app/domain/write_limits.py`):
-    `too_long` называет поле, присланную длину `got`, границу отказа `max` и видимый
-    предел `limit` (запись до `max` принимается с пометкой `over_limit`), а `too_many` —
-    число ссылок записи.
     """
 
     code = "entry_fields_invalid"

@@ -147,9 +147,9 @@ class AuthorView(BaseModel):
 class OverLimitView(BaseModel):
     """A field filed longer than its limit but within the 10 % margin."""
 
-    field: str = Field(description="Name of the argument, `entries[0].title` for a nested one")
-    length: int = Field(description="Characters filed in the field, after trimming")
-    limit: int = Field(description="The visible limit of the field, as in its description")
+    field: str = Field(description="Argument name, `entries[0].title` for a nested one")
+    length: int = Field(description="Characters filed")
+    limit: int = Field(description="The limit in the field's description")
     over: int = Field(description="`length` minus `limit`")
 
 
@@ -164,10 +164,7 @@ class OverLimitMarked(BaseModel):
 
     over_limit: list[OverLimitView] = Field(
         default_factory=list,
-        description=(
-            "Fields filed longer than their limit, within the 10 % margin; the text is "
-            "stored as sent. Absent when every field is within its limit"
-        ),
+        description="Fields filed over their limit, stored as sent; absent when none is",
     )
 
     @model_serializer(mode="wrap")
