@@ -8,6 +8,8 @@ Casefile keeps a case file for every task: the decisions, failed attempts, findi
 When a session ends, the next one — the same agent, an agent from another vendor, or you — reads the latest summary and the open questions and carries on.<br>
 It is a self-hosted MCP server and a web board, MIT-licensed; it assigns and schedules nothing.
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-azimov777-casefile-3756b038/badge.svg)](https://www.tensorblock.co/mcp/servers/github-azimov777-casefile-3756b038)
+
 [![CI](https://github.com/azimov777/casefile/actions/workflows/images.yml/badge.svg)](https://github.com/azimov777/casefile/actions/workflows/images.yml)
 ![MCP server](https://img.shields.io/badge/MCP-server-8A2BE2)
 ![Self-hosted](https://img.shields.io/badge/self--hosted-Docker-2496ED)
